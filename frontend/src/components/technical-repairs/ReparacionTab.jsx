@@ -35,6 +35,7 @@ import {
   formatDateTime,
   statusColor,
   statusLabel,
+  toDateTimeInput,
 } from './constants';
 
 function toForm(repair) {
@@ -46,6 +47,7 @@ function toForm(repair) {
     notes: repair?.notes || '',
     status: repair?.status || 'pendiente',
     assigned_to: repair?.assigned_to || '',
+    delivered_at: toDateTimeInput(repair?.delivered_at),
     payment_method: '',
     parts: (Array.isArray(repair?.parts) ? repair.parts : []).map((part) => ({
       product_id: part.product_id,
@@ -201,6 +203,7 @@ export default function ReparacionTab({ onChanged }) {
         notes: form.notes,
         status: form.status,
         assigned_to: form.assigned_to === '' ? null : Number(form.assigned_to),
+        delivered_at: form.delivered_at || null,
         parts: form.parts.map((line) => {
           const part = {
             product_id: line.product_id,
@@ -343,12 +346,22 @@ export default function ReparacionTab({ onChanged }) {
                   </Badge>
                 </HStack>
 
-                <SimpleGrid columns={{ base: 1, md: 2 }} spacing={4}>
+                <SimpleGrid columns={{ base: 1, md: 2, lg: 4 }} spacing={4}>
                   <FormControl>
                     <FormLabel>Estado</FormLabel>
                     <Select
                       value={form.status}
-                      onChange={(event) => setForm({ ...form, status: event.target.value })}
+                      onChange={(event) => {
+                        const nextStatus = event.target.value;
+                        setForm((prev) => ({
+                          ...prev,
+                          status: nextStatus,
+                          delivered_at:
+                            nextStatus === 'entregado' && !prev.delivered_at
+                              ? toDateTimeInput(new Date().toISOString())
+                              : prev.delivered_at,
+                        }));
+                      }}
                       isDisabled={form.status === 'facturado'}
                     >
                       {statuses.map((item) => (
@@ -377,8 +390,36 @@ export default function ReparacionTab({ onChanged }) {
                       ))}
                     </Select>
                   </FormControl>
+                  <FormControl>
+                    <FormLabel>Entrega</FormLabel>
+                    <Checkbox
+                      isChecked={form.status === 'entregado'}
+                      isDisabled={form.status === 'facturado'}
+                      onChange={(event) => {
+                        const checked = event.target.checked;
+                        setForm((prev) => ({
+                          ...prev,
+                          status: checked ? 'entregado' : prev.status === 'entregado' ? 'reparado' : prev.status,
+                          delivered_at: checked
+                            ? toDateTimeInput(new Date().toISOString())
+                            : prev.delivered_at,
+                        }));
+                      }}
+                      colorScheme="brand"
+                    >
+                      Marcar como entregado
+                    </Checkbox>
+                  </FormControl>
+                  <FormControl>
+                    <FormLabel>Fecha de entrega</FormLabel>
+                    <Input
+                      type="datetime-local"
+                      value={form.delivered_at || ''}
+                      onChange={(event) => setForm({ ...form, delivered_at: event.target.value })}
+                    />
+                  </FormControl>
                   {form.status === 'cobrado s/facturacion' && (
-                    <FormControl gridColumn={{ base: 'auto', md: 'span 2' }}>
+                    <FormControl gridColumn={{ base: 'auto', md: 'span 2', lg: 'span 4' }}>
                       <FormLabel>Forma de cobro (sin factura)</FormLabel>
                       <Select
                         placeholder="Seleccionar forma de cobro"

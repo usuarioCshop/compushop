@@ -1,8 +1,8 @@
 export const PAGE_SIZE = 20;
 
-export const DEFAULT_STATUSES = ['pendiente', 'en_proceso', 'reparado', 'entregado', 'cancelado'];
+export const DEFAULT_STATUSES = ['pendiente', 'reparado', 'entregado', 'cancelado'];
 
-export const ACTIVE_REPAIR_STATUSES = ['pendiente', 'en_proceso', 'reparado'];
+export const ACTIVE_REPAIR_STATUSES = ['pendiente', 'reparado'];
 
 export const emptyForm = {
   ticket_number: '',
@@ -31,7 +31,6 @@ export const statusLabel = (name) => {
 export const statusColor = (status) => {
   const map = {
     pendiente: 'yellow',
-    en_proceso: 'blue',
     reparado: 'green',
     entregado: 'teal',
     cancelado: 'red',

@@ -6,7 +6,6 @@ export default function KpiCards({ stats, loading }) {
   const cards = [
     { label: 'Boletas', value: stats?.total ?? 0 },
     { label: 'Pendientes', value: stats?.pendientes ?? 0 },
-    { label: 'En proceso', value: stats?.en_proceso ?? 0 },
     {
       label: 'Reparadas / entregadas',
       value: (stats?.reparados ?? 0) + (stats?.entregados ?? 0),
@@ -15,7 +14,7 @@ export default function KpiCards({ stats, loading }) {
   ];
 
   return (
-    <SimpleGrid columns={{ base: 2, md: 5 }} spacing={3} mb={6}>
+    <SimpleGrid columns={{ base: 2, md: 4 }} spacing={3} mb={6}>
       {cards.map((card) => (
         <Card key={card.label}>
           <CardBody py={4}>
