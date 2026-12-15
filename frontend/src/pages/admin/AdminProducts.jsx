@@ -13,7 +13,7 @@ import { resolveUploadUrl } from '../../api/uploads';
 
 const formatPrice = (n) => new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS', maximumFractionDigits: 0 }).format(n);
 
-const empty = { name: '', description: '', price: 0, stock: 0, category_id: '', brand: '', image: '', is_active: true, is_promo: false, flete: 0, ganancia: 0, gasto_variable: 0, ingreso_bruto: 0, purchase_price: 0, vat_rate: 0 };
+const empty = { name: '', description: '', price: 0, stock: 0, category_id: '', brand: '', image: '', barcode: '', is_active: true, is_promo: false, flete: 0, ganancia: 0, gasto_variable: 0, ingreso_bruto: 0, purchase_price: 0, vat_rate: 0 };
 
 export default function AdminProducts() {
   const [products, setProducts] = useState([]);
@@ -33,6 +33,12 @@ export default function AdminProducts() {
   const [filterNoImage, setFilterNoImage] = useState(false);
   const [filterNoStock, setFilterNoStock] = useState(false);
   const [settings, setSettings] = useState({});
+  const [showNewCategory, setShowNewCategory] = useState(false);
+  const [newCategory, setNewCategory] = useState('');
+  const [addingCategory, setAddingCategory] = useState(false);
+  const [showNewBrand, setShowNewBrand] = useState(false);
+  const [newBrand, setNewBrand] = useState('');
+  const [customBrands, setCustomBrands] = useState([]);
   const toast = useToast();
   const bg = 'bg.surface';
   const [searchParams, setSearchParams] = useSearchParams();
@@ -76,9 +82,21 @@ export default function AdminProducts() {
 
   useEffect(() => { load(); }, []);
 
-  const openCreate = () => { setEditId(null); setForm(empty); onOpen(); };
+  const openCreate = () => {
+    setEditId(null);
+    setForm(empty);
+    setShowNewCategory(false);
+    setNewCategory('');
+    setShowNewBrand(false);
+    setNewBrand('');
+    onOpen();
+  };
   const openEdit = (p) => {
     setEditId(p.id);
+    setShowNewCategory(false);
+    setNewCategory('');
+    setShowNewBrand(false);
+    setNewBrand('');
     setForm({
       name: p.name,
       description: p.description || '',
@@ -87,6 +105,7 @@ export default function AdminProducts() {
       category_id: p.category_id || '',
       brand: p.brand || '',
       image: p.image || '',
+      barcode: p.barcode || '',
       is_active: p.is_active,
       is_promo: !!p.is_promo,
       flete: p.flete ?? 0,
@@ -97,6 +116,40 @@ export default function AdminProducts() {
       vat_rate: p.vat_rate ?? 0,
     });
     onOpen();
+  };
+
+  const addCategory = async () => {
+    const name = newCategory.trim();
+    if (!name) {
+      toast({ title: 'Escribí el nombre de la categoría', status: 'warning' });
+      return;
+    }
+    setAddingCategory(true);
+    try {
+      const { data } = await api.post('/categories', { name });
+      const created = data.category;
+      setCategories((prev) => [...prev.filter((c) => String(c.id) !== String(created.id)), created]);
+      setForm((f) => ({ ...f, category_id: created.id }));
+      setNewCategory('');
+      setShowNewCategory(false);
+      toast({ title: 'Categoría agregada', status: 'success' });
+    } catch (err) {
+      toast({ title: 'No se pudo agregar la categoría', description: err.response?.data?.error || err.message, status: 'error' });
+    } finally {
+      setAddingCategory(false);
+    }
+  };
+
+  const addBrand = () => {
+    const name = newBrand.trim();
+    if (!name) {
+      toast({ title: 'Escribí el nombre de la marca', status: 'warning' });
+      return;
+    }
+    setCustomBrands((prev) => [...prev.filter((b) => b.toLowerCase() !== name.toLowerCase()), name]);
+    setForm((f) => ({ ...f, brand: name }));
+    setNewBrand('');
+    setShowNewBrand(false);
   };
 
   const save = async () => {
@@ -171,15 +224,16 @@ export default function AdminProducts() {
   const brands = useMemo(() => {
     const set = new Set();
     products.forEach((p) => { if (p.brand) set.add(String(p.brand).trim()); });
+    customBrands.forEach((b) => { if (b) set.add(String(b).trim()); });
     return Array.from(set).sort((a, b) => a.localeCompare(b));
-  }, [products]);
+  }, [products, customBrands]);
 
   const filtered = products.filter((p) => {
     const matchCat = filterCat ? String(p.category_id) === String(filterCat) : true;
     const matchBrand = filterBrand ? String(p.brand || '').trim() === filterBrand : true;
     const term = searchTerm.trim().toLowerCase();
     const matchSearch = term
-      ? (p.name?.toLowerCase().includes(term) || p.brand?.toLowerCase().includes(term) || p.slug?.toLowerCase().includes(term))
+      ? (p.name?.toLowerCase().includes(term) || p.brand?.toLowerCase().includes(term) || p.slug?.toLowerCase().includes(term) || String(p.barcode || '').toLowerCase().includes(term))
       : true;
     const hasImage = Boolean(p.image && String(p.image).trim());
     const matchNoImage = filterNoImage ? !hasImage : true;
@@ -244,7 +298,7 @@ export default function AdminProducts() {
       </HStack>
       <HStack mb={4} flexWrap="wrap" gap={3} align="center">
         <HStack maxW="320px" w="full">
-          <Input placeholder="Buscar por nombre, marca o slug..." value={searchTerm} onChange={(e) => setSearchTerm(e.target.value)} bg={bg} />
+          <Input placeholder="Buscar por nombre, marca, slug o código..." value={searchTerm} onChange={(e) => setSearchTerm(e.target.value)} bg={bg} />
         </HStack>
         <Select maxW="240px" placeholder="Todas las categorías" value={filterCat} onChange={(e) => setFilterCat(e.target.value)} bg={bg}>
           {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
@@ -258,11 +312,12 @@ export default function AdminProducts() {
       </HStack>
       <Box bg={bg} borderRadius="lg" borderWidth="1px" borderColor="border.subtle" boxShadow="shadow-card" overflowX="auto">
         <Table size="sm">
-          <Thead><Tr><Th>Nombre</Th><Th>Precio</Th><Th>Stock</Th><Th>Promo</Th><Th>Activo</Th><Th></Th></Tr></Thead>
+          <Thead><Tr><Th>Nombre</Th><Th>Código</Th><Th>Precio</Th><Th>Stock</Th><Th>Promo</Th><Th>Activo</Th><Th></Th></Tr></Thead>
           <Tbody>
             {filtered.map(p => (
               <Tr key={p.id}>
                 <Td fontWeight="500">{p.name}</Td>
+                <Td>{p.barcode ? <Badge variant="outline" borderRadius="full">{p.barcode}</Badge> : <Text color="fg.muted">—</Text>}</Td>
                 <Td fontWeight="600">{formatPrice(p.price)}</Td>
                 <Td><Badge colorScheme={p.stock <= 5 ? 'orange' : 'green'} borderRadius="full">{p.stock}</Badge></Td>
                 <Td>{p.is_promo ? <Badge colorScheme="accent" variant="subtle" borderRadius="full">Sí</Badge> : <Text color="fg.muted">No</Text>}</Td>
@@ -285,24 +340,78 @@ export default function AdminProducts() {
           <ModalHeader>{editId ? 'Editar producto' : 'Nuevo producto'}</ModalHeader>
           <ModalBody>
             <FormControl mb={3} isRequired><FormLabel>Nombre</FormLabel><Input value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} /></FormControl>
+            <FormControl mb={3}>
+              <FormLabel>Código de barras</FormLabel>
+              <Input
+                value={form.barcode}
+                onChange={e => setForm({ ...form, barcode: e.target.value })}
+                placeholder="Escanear o escribir el código"
+                autoComplete="off"
+              />
+              <Text mt={1} fontSize="xs" color="fg.muted">Se puede cargar manualmente o con lector de código de barras.</Text>
+            </FormControl>
             <FormControl mb={3}><FormLabel>Descripción</FormLabel><Textarea value={form.description} onChange={e => setForm({ ...form, description: e.target.value })} /></FormControl>
             <HStack mb={3}>
               <FormControl isRequired><FormLabel>Precio</FormLabel><NumberInput value={form.price} onChange={v => setForm({ ...form, price: v })}><NumberInputField /></NumberInput></FormControl>
               <FormControl><FormLabel>Stock</FormLabel><NumberInput value={form.stock} onChange={v => setForm({ ...form, stock: v })}><NumberInputField /></NumberInput></FormControl>
             </HStack>
             <FormControl mb={3}><FormLabel>Categoría</FormLabel>
-              <Select placeholder="Seleccionar" value={form.category_id} onChange={e => setForm({ ...form, category_id: e.target.value })}>
-                {categories.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
-              </Select>
+              <HStack>
+                <Select placeholder="Seleccionar" value={form.category_id} onChange={e => setForm({ ...form, category_id: e.target.value })}>
+                  {categories.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+                </Select>
+                <IconButton
+                  icon={<FiPlus />}
+                  aria-label="Agregar categoría"
+                  title="Agregar categoría"
+                  onClick={() => setShowNewCategory((v) => !v)}
+                  flexShrink={0}
+                />
+              </HStack>
+              {showNewCategory && (
+                <HStack mt={2}>
+                  <Input
+                    size="sm"
+                    placeholder="Nombre de la categoría"
+                    value={newCategory}
+                    onChange={e => setNewCategory(e.target.value)}
+                    onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addCategory(); } }}
+                  />
+                  <Button size="sm" colorScheme="brand" onClick={addCategory} isLoading={addingCategory} flexShrink={0}>Agregar</Button>
+                  <Button size="sm" variant="ghost" onClick={() => { setShowNewCategory(false); setNewCategory(''); }} flexShrink={0}>Cancelar</Button>
+                </HStack>
+              )}
             </FormControl>
             <FormControl mb={3}><FormLabel>Marca</FormLabel>
-              <Select value={form.brand || ''} onChange={e => setForm({ ...form, brand: e.target.value })}>
-                <option value="">Sin marca</option>
-                {brands.map(b => <option key={b} value={b}>{b}</option>)}
-                {form.brand && !brands.includes(String(form.brand).trim()) && (
-                  <option value={form.brand}>{form.brand} (actual)</option>
-                )}
-              </Select>
+              <HStack>
+                <Select value={form.brand || ''} onChange={e => setForm({ ...form, brand: e.target.value })}>
+                  <option value="">Sin marca</option>
+                  {brands.map(b => <option key={b} value={b}>{b}</option>)}
+                  {form.brand && !brands.some(b => b.toLowerCase() === String(form.brand).trim().toLowerCase()) && (
+                    <option value={form.brand}>{form.brand} (actual)</option>
+                  )}
+                </Select>
+                <IconButton
+                  icon={<FiPlus />}
+                  aria-label="Agregar marca"
+                  title="Agregar marca"
+                  onClick={() => setShowNewBrand((v) => !v)}
+                  flexShrink={0}
+                />
+              </HStack>
+              {showNewBrand && (
+                <HStack mt={2}>
+                  <Input
+                    size="sm"
+                    placeholder="Nombre de la marca"
+                    value={newBrand}
+                    onChange={e => setNewBrand(e.target.value)}
+                    onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addBrand(); } }}
+                  />
+                  <Button size="sm" colorScheme="brand" onClick={addBrand} flexShrink={0}>Agregar</Button>
+                  <Button size="sm" variant="ghost" onClick={() => { setShowNewBrand(false); setNewBrand(''); }} flexShrink={0}>Cancelar</Button>
+                </HStack>
+              )}
             </FormControl>
             <FormControl mb={3}>
               <FormLabel>Imagen</FormLabel>

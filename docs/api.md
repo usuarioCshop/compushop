@@ -45,7 +45,7 @@ Referencia de endpoints REST. Fuente de verdad: `backend/src/routes/index.js`, c
 
 | Método | Ruta | Auth | Descripción |
 | --- | --- | --- | --- |
-| GET | `/products` | Público | Listar productos. |
+| GET | `/products` | Público | Listar productos. `search` incluye código de barras. |
 | GET | `/products/export` | 👑 | Exportar productos. |
 | POST | `/products/update-prices` | 👑 | Actualizar precios por costo. |
 | POST | `/products/import` | 👑 | Importar productos (archivo). |

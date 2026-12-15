@@ -13,6 +13,15 @@ function slugify(text) {
     .replace(/--+/g, '-');
 }
 
+// Los lectores de código de barras envían el valor como texto (a veces con
+// espacios o salto de línea al final). Normalizar acá evita duplicados por
+// diferencia de formato y conserva ceros a la izquierda.
+function normalizeBarcode(value) {
+  if (value === null || value === undefined) return null;
+  const text = String(value).trim();
+  return text === '' ? null : text;
+}
+
 // Nota sobre el mapeo de filas: en Postgres, specs ya vuelve como objeto (la
 // columna es jsonb) e is_active como booleano. Los JSON.parse/!! que hacía falta
 // con SQLite desaparecieron.
@@ -46,7 +55,7 @@ async function getAll(req, res) {
       if (search) {
         baseParams.push(`%${search}%`);
         baseConditions.push(
-          `(p.name ILIKE $${baseParams.length} OR p.description ILIKE $${baseParams.length} OR p.brand ILIKE $${baseParams.length})`
+          `(p.name ILIKE $${baseParams.length} OR p.description ILIKE $${baseParams.length} OR p.brand ILIKE $${baseParams.length} OR p.barcode ILIKE $${baseParams.length})`
         );
       }
 
@@ -141,10 +150,10 @@ async function getAll(req, res) {
 
     if (search) {
       // ILIKE, no LIKE: en SQLite LIKE ignoraba mayúsculas, en Postgres no.
-      // El mismo término se referencia tres veces con el mismo $n.
+      // El mismo término se referencia en todas las columnas buscables.
       baseParams.push(`%${search}%`);
       baseConditions.push(
-        `(p.name ILIKE $${baseParams.length} OR p.description ILIKE $${baseParams.length} OR p.brand ILIKE $${baseParams.length})`
+        `(p.name ILIKE $${baseParams.length} OR p.description ILIKE $${baseParams.length} OR p.brand ILIKE $${baseParams.length} OR p.barcode ILIKE $${baseParams.length})`
       );
     }
 
@@ -229,9 +238,9 @@ async function getOne(req, res) {
       LEFT JOIN categories c ON p.category_id = c.id
     `;
 
-    // Buscar por slug primero, o por id si coincide con el id numérico.
-    // Así funciona tanto con slugs numéricos (EAN) como con slugs alfanuméricos.
-    product = await db.prepare(`${baseQuery} WHERE p.slug = $1 OR CAST(p.id AS TEXT) = $1`).get(id);
+    // Buscar por slug, por id numérico o por código de barras exacto.
+    // Así funciona con slugs numéricos/alfanuméricos y con lectores de código.
+    product = await db.prepare(`${baseQuery} WHERE p.slug = $1 OR CAST(p.id AS TEXT) = $1 OR p.barcode = $1`).get(id);
 
     if (!product) {
       return res.status(404).json({ error: 'Producto no encontrado' });
@@ -247,10 +256,18 @@ async function getOne(req, res) {
 // POST /api/products (admin)
 async function create(req, res) {
   try {
-    const { name, description, price, stock, category_id, brand, image, specs, is_active = 1, is_promo = false, flete = 0, ganancia = 0, gasto_variable = 0, ingreso_bruto = 0 } = req.body;
+    const { name, description, price, stock, category_id, brand, image, specs, barcode, is_active = 1, is_promo = false, flete = 0, ganancia = 0, gasto_variable = 0, ingreso_bruto = 0 } = req.body;
 
     if (!name || price === undefined) {
       return res.status(400).json({ error: 'Nombre y precio son obligatorios' });
+    }
+
+    const barcodeValue = normalizeBarcode(barcode);
+    if (barcodeValue) {
+      const existingBarcode = await db.prepare('SELECT id FROM products WHERE barcode = $1').get(barcodeValue);
+      if (existingBarcode) {
+        return res.status(409).json({ error: 'El código de barras ya está cargado en otro producto' });
+      }
     }
 
     let slug = slugify(name);
@@ -264,8 +281,8 @@ async function create(req, res) {
     // RETURNING * devuelve la fila creada en la misma sentencia: reemplaza al
     // INSERT + SELECT WHERE id = lastInsertRowid de sql.js.
     const inserted = await db.prepare(`
-      INSERT INTO products (name, slug, description, price, stock, category_id, brand, image, specs, is_active, is_promo, flete, ganancia, gasto_variable, ingreso_bruto)
-      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+      INSERT INTO products (name, slug, description, price, stock, category_id, brand, image, specs, barcode, is_active, is_promo, flete, ganancia, gasto_variable, ingreso_bruto)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
       RETURNING *
     `).run(
       name,
@@ -277,6 +294,7 @@ async function create(req, res) {
       brand || null,
       image || null,
       specs || null,
+      barcodeValue,
       Boolean(is_active),
       Boolean(is_promo),
       Number(flete) || 0,
@@ -287,6 +305,9 @@ async function create(req, res) {
 
     res.status(201).json({ message: 'Producto creado', product: inserted.rows[0] });
   } catch (error) {
+    if (error && error.code === '23505') {
+      return res.status(409).json({ error: 'El código de barras ya está cargado en otro producto' });
+    }
     console.error(error);
     res.status(500).json({ error: 'Error al crear producto' });
   }
@@ -310,6 +331,7 @@ async function update(req, res) {
       brand = existing.brand,
       image = existing.image,
       specs = existing.specs,
+      barcode = existing.barcode,
       is_active = existing.is_active,
       is_promo = existing.is_promo,
       flete = existing.flete,
@@ -317,6 +339,14 @@ async function update(req, res) {
       gasto_variable = existing.gasto_variable,
       ingreso_bruto = existing.ingreso_bruto,
     } = req.body;
+
+    const barcodeValue = normalizeBarcode(barcode);
+    if (barcodeValue) {
+      const conflict = await db.prepare('SELECT id FROM products WHERE barcode = $1 AND id != $2').get(barcodeValue, id);
+      if (conflict) {
+        return res.status(409).json({ error: 'El código de barras ya está cargado en otro producto' });
+      }
+    }
 
     let slug = existing.slug;
     if (name !== existing.name) {
@@ -329,14 +359,16 @@ async function update(req, res) {
     const updated = await db.prepare(`
       UPDATE products SET
         name = $1, slug = $2, description = $3, price = $4, stock = $5,
-        category_id = $6, brand = $7, image = $8, specs = $9, is_active = $10, is_promo = $11,
-        flete = $12, ganancia = $13, gasto_variable = $14, ingreso_bruto = $15
-      WHERE id = $16
+        category_id = $6, brand = $7, image = $8, specs = $9, barcode = $10,
+        is_active = $11, is_promo = $12, flete = $13, ganancia = $14,
+        gasto_variable = $15, ingreso_bruto = $16
+      WHERE id = $17
       RETURNING *
     `).run(
       name, slug, description, price, stock,
       category_id, brand, image,
       specs || null,
+      barcodeValue,
       Boolean(is_active),
       Boolean(is_promo),
       Number(flete) || 0,
@@ -348,6 +380,9 @@ async function update(req, res) {
 
     res.json({ message: 'Producto actualizado', product: updated.rows[0] });
   } catch (error) {
+    if (error && error.code === '23505') {
+      return res.status(409).json({ error: 'El código de barras ya está cargado en otro producto' });
+    }
     console.error(error);
     res.status(500).json({ error: 'Error al actualizar producto' });
   }
@@ -476,6 +511,7 @@ const CAMPOS_EXPORT = {
   min_stock: ['min_stock', 'stockminimo', 'stock minimo', 'stock_minimo'],
   vat_rate: ['vat_rate', 'alicuotaiva', 'alicuota iva', 'alicuota_iva'],
   supplier_code: ['supplier_code', 'codigoprov', 'codigo prov', 'codigo_prov'],
+  barcode: ['barcode', 'codigo de barras', 'codigodebarras', 'codigo_barra', 'codigobarra', 'ean', 'upc'],
 };
 
 function leerCamposExport(row) {
@@ -484,6 +520,7 @@ function leerCamposExport(row) {
     min_stock: toNumber(getCellAny(row, CAMPOS_EXPORT.min_stock)),
     vat_rate: toNumber(getCellAny(row, CAMPOS_EXPORT.vat_rate)),
     supplier_code: getCellAny(row, CAMPOS_EXPORT.supplier_code),
+    barcode: normalizeBarcode(getCellAny(row, CAMPOS_EXPORT.barcode)),
   };
 }
 
@@ -596,13 +633,20 @@ async function importProducts(req, res) {
             const is_active = toBool(getCell(row, 'is_active'));
             const activeVal = is_active === undefined ? true : is_active;
             const extra = leerCamposExport(row);
+            if (extra.barcode) {
+              const barcodeConflict = await tx.prepare('SELECT id FROM products WHERE barcode = $1').get(extra.barcode);
+              if (barcodeConflict) {
+                report.errores.push({ fila, motivo: `Código de barras '${extra.barcode}' ya existe en otro producto` });
+                continue;
+              }
+            }
 
             const inserted = await tx.prepare(`
               INSERT INTO products (
                 name, slug, description, price, stock, category_id, brand, image, specs, is_active,
-                purchase_price, min_stock, vat_rate, supplier_code
+                purchase_price, min_stock, vat_rate, supplier_code, barcode
               )
-              VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+              VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
               RETURNING *
             `).run(
               name,
@@ -618,7 +662,8 @@ async function importProducts(req, res) {
               extra.purchase_price !== undefined ? extra.purchase_price : null,
               extra.min_stock !== undefined ? extra.min_stock : 0,
               extra.vat_rate !== undefined ? extra.vat_rate : null,
-              extra.supplier_code !== undefined ? extra.supplier_code : null
+              extra.supplier_code !== undefined ? extra.supplier_code : null,
+              extra.barcode
             );
             report.creados++;
             continue;
@@ -729,6 +774,14 @@ async function importProducts(req, res) {
             add('vat_rate', extraUp.vat_rate);
           }
           if (extraUp.supplier_code !== undefined) add('supplier_code', extraUp.supplier_code);
+          if (extraUp.barcode) {
+            const barcodeConflict = await tx.prepare('SELECT id FROM products WHERE barcode = $1 AND id != $2').get(extraUp.barcode, product.id);
+            if (barcodeConflict) {
+              report.errores.push({ fila, motivo: `Código de barras '${extraUp.barcode}' ya existe en otro producto` });
+              continue;
+            }
+            add('barcode', extraUp.barcode);
+          }
 
           if (updates.length === 0) {
             report.errores.push({ fila, motivo: "estado es 'actualizado' pero no hay campos para actualizar" });
@@ -824,7 +877,7 @@ function buildProductsFilters(req) {
   }
   if (search) {
     baseParams.push(`%${search}%`);
-    baseConditions.push(`(p.name ILIKE $${baseParams.length} OR p.description ILIKE $${baseParams.length} OR p.brand ILIKE $${baseParams.length})`);
+    baseConditions.push(`(p.name ILIKE $${baseParams.length} OR p.description ILIKE $${baseParams.length} OR p.brand ILIKE $${baseParams.length} OR p.barcode ILIKE $${baseParams.length})`);
   }
   if (brand && String(brand).trim()) {
     baseParams.push(String(brand).trim());
@@ -859,7 +912,7 @@ async function exportProducts(req, res) {
     `).all(...params);
 
     const headers = [
-      'id','name','slug','description','price','stock','category_id','category_name','category_slug','brand','image','specs','is_active','is_promo','flete','ganancia','gasto_variable','ingreso_bruto','purchase_price','vat_rate','created_at','updated_at'
+      'id','name','slug','description','price','stock','category_id','category_name','category_slug','brand','image','specs','barcode','is_active','is_promo','flete','ganancia','gasto_variable','ingreso_bruto','purchase_price','vat_rate','created_at','updated_at'
     ];
 
     const rows = products.map((p) => headers.map((h) => {
