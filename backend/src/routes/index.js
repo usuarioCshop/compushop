@@ -280,6 +280,7 @@ router.get('/health', async (req, res) => {
 });
 
 // ========== CASH (Caja, admin/superadmin) ==========
+router.get('/cash/bootstrap', authenticate, requireAdmin, cashCtrl.getBootstrap);
 router.get('/cash/session/current', authenticate, requireAdmin, cashCtrl.getCurrentSession);
 router.get('/cash/sessions', authenticate, requireAdmin, cashCtrl.listSessions);
 router.post('/cash/sessions/open', authenticate, requireAdmin, validate(openSessionSchema), cashCtrl.openSession);

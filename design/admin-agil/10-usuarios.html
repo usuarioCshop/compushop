@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Admin Compushop - Usuarios</title>
+  <style>
+    :root{--bg:#f3f6fb;--surface:#fff;--line:#dbe4f0;--line-strong:#bfd0e4;--text:#102033;--muted:#5d7188;--brand:#1f6feb;--brand-soft:#e8f1ff;--warn:#c96a11;--warn-soft:#fff3e3;--danger:#cb3d57;--danger-soft:#fdebec;--ok:#1f9d63;--ok-soft:#eaf8f1;--shadow:0 8px 24px rgba(16,32,51,.06);--radius:16px;--font:"Sora","Avenir Next","Segoe UI","Trebuchet MS",sans-serif}
+    *{box-sizing:border-box}body{margin:0;font-family:var(--font);color:var(--text);background:radial-gradient(1200px 500px at 10% -10%,#e3edfb 0%,transparent 60%),linear-gradient(180deg,#f7faff 0%,var(--bg) 100%)}
+    button,input,select{font:inherit;color:inherit}button{cursor:pointer}.app{display:grid;grid-template-columns:260px minmax(0,1fr);min-height:100vh}
+    .sidebar{background:rgba(255,255,255,.82);border-right:1px solid var(--line);padding:24px 18px;display:flex;flex-direction:column;gap:24px}
+    .brand{display:flex;align-items:center;gap:12px;padding:6px 8px}.logo{width:40px;height:40px;border-radius:12px;background:linear-gradient(135deg,var(--brand),#42a5f5);color:#fff;display:grid;place-items:center;font-weight:800}.brand h1{font-size:18px;margin:0}.brand p{margin:2px 0 0;font-size:12px;color:var(--muted)}
+    .nav-group{display:flex;flex-direction:column;gap:4px}.nav-label{font-size:11px;font-weight:700;color:#7a8ba0;text-transform:uppercase;letter-spacing:.08em;padding:0 12px;margin-bottom:6px}
+    .nav-item{display:flex;align-items:center;gap:12px;padding:11px 12px;border-radius:12px;color:#40556d;text-decoration:none;font-size:14px;font-weight:500;border:1px solid transparent}.nav-item:hover{background:#f5f8fc}.nav-item.active{background:var(--brand-soft);color:#1457c0;border-color:#cfe1fb;font-weight:700}
+    .count{margin-left:auto;font-size:11px;font-weight:700;padding:3px 8px;border-radius:999px;background:#edf2f8;color:#56708d}.nav-icon{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+    .sidebar-foot{margin-top:auto;padding:16px;background:#f7fafc;border:1px solid var(--line);border-radius:14px;font-size:12px;color:var(--muted);line-height:1.5}.sidebar-foot strong{display:block;font-size:13px;color:var(--text);margin-bottom:4px}
+    .main{min-width:0;padding:22px 24px 28px}.topbar{display:flex;justify-content:space-between;gap:16px;margin-bottom:22px;flex-wrap:wrap;align-items:flex-start}.page-title h2{margin:0;font-size:28px;letter-spacing:-.03em}.page-title p{margin:6px 0 0;color:var(--muted);font-size:14px}
+    .search{display:flex;align-items:center;gap:10px;background:var(--surface);border:1px solid var(--line);padding:10px 14px;border-radius:12px;min-width:300px}.search input{border:0;outline:0;background:transparent;width:100%;font-size:14px}
+    .btn{border:1px solid var(--line);background:var(--surface);padding:10px 14px;border-radius:12px;font-size:14px;font-weight:600}
+    .btn:focus-visible,.nav-item:focus-visible,.search:focus-within{outline:2px solid #7fb2ff;outline-offset:2px}
+    .stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin-bottom:20px}.stat{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:18px;box-shadow:var(--shadow)}.stat-top{display:flex;justify-content:space-between;gap:10px}.stat-label{font-size:13px;color:var(--muted);font-weight:600;margin:0}.stat-value{margin:10px 0 6px;font-size:30px;font-weight:800;letter-spacing:-.03em}.stat-note{font-size:12px;color:var(--muted);margin:0}
+    .pill{font-size:11px;font-weight:700;padding:5px 9px;border-radius:999px}.pill.info{background:var(--brand-soft);color:#1a5fc4}.pill.ok{background:var(--ok-soft);color:#198454}
+    .panel{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);min-width:0}.panel-head{padding:18px 20px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;gap:14px;flex-wrap:wrap;align-items:center}.panel-head h3{margin:0;font-size:16px}.panel-head p{margin:5px 0 0;font-size:13px;color:var(--muted)}
+    .table-wrap{overflow-x:auto}table{width:100%;border-collapse:collapse;min-width:760px}th,td{padding:14px 16px;text-align:left;font-size:14px;vertical-align:middle}th{font-size:12px;color:#698096;font-weight:700;text-transform:uppercase;letter-spacing:.05em;background:#fbfcfe;border-bottom:1px solid var(--line)}td{border-bottom:1px solid #e9eef5}
+    .user{display:flex;align-items:center;gap:12px}.avatar{width:36px;height:36px;border-radius:12px;background:#e8f1ff;color:#2a63b5;display:grid;place-items:center;font-weight:800;font-size:12px;flex:0 0 36px}
+    .user strong{display:block;font-size:14px}.user span{font-size:12px;color:var(--muted)}
+    .role{display:inline-flex;padding:6px 10px;border-radius:999px;font-size:12px;font-weight:700;background:#f2f6fa;color:#56708d}.role.admin{background:var(--brand-soft);color:#1a5fc4}
+    .row-action{padding:7px 10px;border-radius:9px;border:1px solid var(--line);background:#fff;font-size:12px;font-weight:700;color:#3f5b7a}
+    .foot-note{margin-top:18px;padding:14px 16px;border:1px dashed #c8d8ea;background:#f7faff;border-radius:14px;color:#4f6782;font-size:13px;line-height:1.55}.foot-note strong{color:#23466d}
+    @media (max-width:1100px){.stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
+    @media (max-width:860px){.app{grid-template-columns:1fr}.sidebar{border-right:0;border-bottom:1px solid var(--line);padding:16px}.nav-groups{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.sidebar-foot{display:none}.main{padding:16px}.search{min-width:0;width:100%}}
+    @media (max-width:560px){.stats,.nav-groups{grid-template-columns:1fr}.page-title h2{font-size:24px}}
+    @media (prefers-reduced-motion: reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;scroll-behavior:auto!important}}
+  </style>
+</head>
+<body>
+  <div class="app">
+    <aside class="sidebar">
+      <div class="brand"><div class="logo">CS</div><div><h1>Compushop</h1><p>Panel de administración</p></div></div>
+      <div class="nav-groups">
+        <nav class="nav-group" aria-label="Principal">
+          <div class="nav-label">Operación</div>
+          <a class="nav-item" href="01-command-center.html"><svg class="nav-icon" viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/></svg>Resumen</a>
+          <a class="nav-item" href="05-pedidos.html"><svg class="nav-icon" viewBox="0 0 24 24"><path d="M6 7h15l-1.5 9h-13z"/><circle cx="9" cy="19" r="1.5"/><circle cx="18" cy="19" r="1.5"/><path d="M6 7 5 4H2"/></svg>Pedidos <span class="count">5</span></a>
+          <a class="nav-item" href="04-productos.html"><svg class="nav-icon" viewBox="0 0 24 24"><path d="M21 8 12 13 3 8l9-5 9 5Z"/><path d="m3 8 9 5 9-5M12 13v8"/></svg>Productos <span class="count">248</span></a>
+          <a class="nav-item" href="11-servicios.html"><svg class="nav-icon" viewBox="0 0 24 24"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/></svg>Servicios</a>
+          <a class="nav-item" href="06-servicio-tecnico.html"><svg class="nav-icon" viewBox="0 0 24 24"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>Servicio técnico <span class="count">3</span></a>
+        </nav>
+        <nav class="nav-group" aria-label="Gestión" style="margin-top:14px;">
+          <div class="nav-label">Gestión</div>
+          <a class="nav-item" href="07-caja.html"><svg class="nav-icon" viewBox="0 0 24 24"><path d="M12 2v20"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>Caja</a>
+          <a class="nav-item" href="08-facturacion.html"><svg class="nav-icon" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M16 13H8M16 17H8"/></svg>Facturación</a>
+          <a class="nav-item active" href="10-usuarios.html"><svg class="nav-icon" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/></svg>Usuarios</a>
+          <a class="nav-item" href="12-mensajes.html"><svg class="nav-icon" viewBox="0 0 24 24"><path d="M4 4h16v12H5.17L4 17.17V4z"/><path d="m22 6-10 7L2 6"/></svg>Mensajes <span class="count">2</span></a>
+          <a class="nav-item" href="09-configuracion.html"><svg class="nav-icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1 1 0 0 0 .2 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1 1 0 0 0-1.8.2 1 1 0 0 0-.2.6V21a2 2 0 0 1-4 0v-.1a1 1 0 0 0-1.8-.2 1 1 0 0 0-1.8.2l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1A1 1 0 0 0 4.6 15a1 1 0 0 0-.6-.2H3a2 2 0 0 1 0-4h.1a1 1 0 0 0 1.8-1.2l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1A1 1 0 0 0 9 4.6 1 1 0 0 0 9.2 4V3a2 2 0 0 1 4 0v.1a1 1 0 0 0 2 1 1 1 0 0 0 1.2-.2l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1A1 1 0 0 0 20.4 9a1 1 0 0 0 .6.2H21a2 2 0 0 1 0 4h-.1a1 1 0 0 0-.5.1Z"/></svg>Configuración</a>
+        </nav>
+      </div>
+      <div class="sidebar-foot"><strong>Usuarios</strong><p>Cuentas registradas y su actividad reciente.</p></div>
+    </aside>
+
+    <main class="main">
+      <header class="topbar">
+        <div class="page-title"><h2>Usuarios</h2><p>Cuentas registradas y su actividad reciente.</p></div>
+        <label class="search"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input type="search" placeholder="Buscar por nombre o email..." aria-label="Buscar cliente"></label>
+      </header>
+
+      <section class="stats" aria-label="Indicadores de clientes">
+        <article class="stat"><div class="stat-top"><p class="stat-label">Usuarios totales</p><span class="pill info">Base</span></div><p class="stat-value">86</p><p class="stat-note">Registrados en la tienda</p></article>
+        <article class="stat"><div class="stat-top"><p class="stat-label">Nuevos este mes</p><span class="pill ok">+12</span></div><p class="stat-value">12</p><p class="stat-note">Últimos 30 días</p></article>
+        <article class="stat"><div class="stat-top"><p class="stat-label">Con compras</p><span class="pill info">Activos</span></div><p class="stat-value">54</p><p class="stat-note">Al menos un pedido</p></article>
+        <article class="stat"><div class="stat-top"><p class="stat-label">Administradores</p><span class="pill info">Equipo</span></div><p class="stat-value">2</p><p class="stat-note">Acceso al panel</p></article>
+      </section>
+
+      <section class="panel">
+        <div class="panel-head"><div><h3>Listado de usuarios</h3><p>Datos de contacto y rol.</p></div></div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Cliente</th><th>Teléfono</th><th>Pedidos</th><th>Rol</th><th style="text-align:right;">Acción</th></tr></thead>
+            <tbody>
+              <tr><td><div class="user"><div class="avatar">MG</div><div><strong>María González</strong><span>maria.gonzalez@gmail.com</span></div></div></td><td>+54 9 351 555-0148</td><td>5</td><td><span class="role">Cliente</span></td><td style="text-align:right;"><button class="row-action" type="button">Ver</button></td></tr>
+              <tr><td><div class="user"><div class="avatar">LF</div><div><strong>Lucas Fernández</strong><span>lucas.fernandez@gmail.com</span></div></div></td><td>+54 9 351 555-0221</td><td>2</td><td><span class="role">Cliente</span></td><td style="text-align:right;"><button class="row-action" type="button">Ver</button></td></tr>
+              <tr><td><div class="user"><div class="avatar" style="background:#eaf8f1;color:#1b7f56;">OM</div><div><strong>Omar (Admin)</strong><span>admin@compushop.com.ar</span></div></div></td><td>+54 9 351 555-0000</td><td>—</td><td><span class="role admin">Admin</span></td><td style="text-align:right;"><button class="row-action" type="button">Ver</button></td></tr>
+              <tr><td><div class="user"><div class="avatar">CP</div><div><strong>Carla Pérez</strong><span>carla.perez@hotmail.com</span></div></div></td><td>+54 9 351 555-0330</td><td>1</td><td><span class="role">Cliente</span></td><td style="text-align:right;"><button class="row-action" type="button">Ver</button></td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+      <p class="foot-note"><strong>Idea clave:</strong> lista limpia con contacto y cantidad de pedidos. La búsqueda rápida evita scrollear cuando la base crece.</p>
+    </main>
+  </div>
+</body>
+</html>

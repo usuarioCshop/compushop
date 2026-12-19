@@ -278,23 +278,41 @@ async function updateStatus(req, res) {
         const items = await tx.prepare(
           "SELECT product_id, quantity FROM order_items WHERE order_id = $1 AND type = 'product' AND product_id IS NOT NULL"
         ).all(id);
-
+        const needed = new Map();
         for (const item of items) {
+          const pid = Number(item.product_id);
+          const qty = Number(item.quantity || 0);
+          needed.set(pid, (needed.get(pid) || 0) + qty);
+        }
+        const pairs = [...needed.entries()];
+        if (pairs.length) {
+          const values = pairs.map((_, i) => `($${i * 2 + 1}::int, $${i * 2 + 2}::numeric)`).join(', ');
           if (doRestore) {
-            await tx.prepare('UPDATE products SET stock = stock + $1 WHERE id = $2')
-              .run(item.quantity, item.product_id);
+            await tx.query(
+              `UPDATE products p SET stock = p.stock + v.qty
+               FROM (VALUES ${values}) AS v(id, qty) WHERE p.id = v.id`,
+              pairs.flat()
+            );
           } else {
-            const info = await tx.prepare(
-              'UPDATE products SET stock = stock - $1 WHERE id = $2 AND stock >= $1'
-            ).run(item.quantity, item.product_id);
-
-            if (info.changes === 0) {
+            const ids = pairs.map(([pid]) => pid).sort((a, b) => a - b);
+            const locked = await tx.query(
+              'SELECT id, stock FROM products WHERE id = ANY($1::int[]) ORDER BY id FOR UPDATE',
+              [ids]
+            );
+            const byId = new Map(locked.rows.map((r) => [Number(r.id), Number(r.stock)]));
+            if (pairs.some(([pid, qty]) => (byId.get(pid) ?? -1) < qty)) {
               const err = new Error(isEfectivo
                 ? 'No hay stock suficiente para entregar este pedido'
                 : 'No hay stock suficiente para reabrir este pedido: otro pedido ya reservó esas unidades');
               err.httpStatus = 409;
               throw err;
             }
+            await tx.query(
+              `UPDATE products p SET stock = p.stock - v.qty
+               FROM (VALUES ${values}) AS v(id, qty)
+               WHERE p.id = v.id AND p.stock >= v.qty`,
+              pairs.flat()
+            );
           }
         }
       }
@@ -322,11 +340,11 @@ async function updateStatus(req, res) {
 // GET /api/orders/pending-count (admin) - contador para notificaciones navbar
 async function getPendingCount(req, res) {
   try {
-    // D-3 (supuesto): pendientes/nuevos = pendiente, confirmado
+    // Mismo criterio que el resumen: pendientes = pendiente, confirmado, preparando
     const row = await db.prepare(`
       SELECT COUNT(*)::int AS count
       FROM orders
-      WHERE status IN ('pendiente', 'confirmado')
+      WHERE status IN ('pendiente', 'confirmado', 'preparando')
     `).get();
     res.json({ count: row?.count || 0 });
   } catch (error) {
@@ -429,8 +447,19 @@ async function voidLinkedInvoice(req, res) {
       const items = await tx.prepare(
         "SELECT product_id, quantity FROM order_items WHERE order_id = $1 AND type = 'product' AND product_id IS NOT NULL"
       ).all(orderId);
+      const needed = new Map();
       for (const item of items) {
-        await tx.prepare('UPDATE products SET stock = stock + $1 WHERE id = $2').run(item.quantity, item.product_id);
+        const pid = Number(item.product_id);
+        needed.set(pid, (needed.get(pid) || 0) + Number(item.quantity || 0));
+      }
+      const pairs = [...needed.entries()];
+      if (pairs.length) {
+        const values = pairs.map((_, i) => `($${i * 2 + 1}::int, $${i * 2 + 2}::numeric)`).join(', ');
+        await tx.query(
+          `UPDATE products p SET stock = p.stock + v.qty
+           FROM (VALUES ${values}) AS v(id, qty) WHERE p.id = v.id`,
+          pairs.flat()
+        );
       }
 
       // Pedido a cancelado
