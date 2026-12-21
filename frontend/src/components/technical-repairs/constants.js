@@ -1,3 +1,5 @@
+import api from '../../api/client';
+
 export const PAGE_SIZE = 20;
 
 export const DEFAULT_STATUSES = ['pendiente', 'reparado', 'entregado', 'cancelado'];
@@ -139,4 +141,12 @@ export function downloadBlob(response, fallbackName) {
   link.click();
   link.remove();
   window.URL.revokeObjectURL(url);
+}
+
+// Descarga el comprobante PDF de entrada o entrega de una reparación.
+export async function downloadRepairReceipt(id, kind) {
+  const response = await api.get(`/technical-repairs/${id}/receipt/${kind}`, {
+    responseType: 'blob',
+  });
+  downloadBlob(response, `comprobante-${kind}-${id}.pdf`);
 }

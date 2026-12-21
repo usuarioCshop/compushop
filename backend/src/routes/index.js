@@ -158,6 +158,8 @@ router.post('/technical-repairs/parts-catalog', authenticate, requireTecnico, te
 router.get('/technical-repairs/reports/export', authenticate, requireTecnico, validate(technicalReportQuerySchema), technicalRepairsCtrl.exportReportCsv);
 router.get('/technical-repairs/reports', authenticate, requireTecnico, validate(technicalReportQuerySchema), technicalRepairsCtrl.getReport);
 router.get('/technical-repairs/:id', authenticate, requireTecnico, validate(technicalRepairIdSchema), technicalRepairsCtrl.getOne);
+router.get('/technical-repairs/:id/receipt/intake', authenticate, requireTecnico, validate(technicalRepairIdSchema), technicalRepairsCtrl.getIntakeReceipt);
+router.get('/technical-repairs/:id/receipt/delivery', authenticate, requireTecnico, validate(technicalRepairIdSchema), technicalRepairsCtrl.getDeliveryReceipt);
 router.put(
   '/technical-repairs/:id',
   authenticate,

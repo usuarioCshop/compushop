@@ -58,6 +58,10 @@ export default function TechnicalRepairs() {
     setHistoricoKey((k) => k + 1);
   }, [fetchStats]);
 
+  const handleEditDone = useCallback(() => {
+    setEditRepair(null);
+  }, []);
+
   if (!isTecnico) {
     return (
       <AdminShell>
@@ -100,19 +104,19 @@ export default function TechnicalRepairs() {
                 onChanged={handleChanged}
                 onEdit={(repair) => {
                   setEditRepair(repair);
-                  setTabIndex(1);
+                  setTabIndex(2);
                 }}
               />
             </TabPanel>
             <TabPanel px={0} pt={4}>
-              <EntradaTab
-                onChanged={handleChanged}
-                editRepair={editRepair}
-                onEditDone={() => setEditRepair(null)}
-              />
+              <EntradaTab onChanged={handleChanged} />
             </TabPanel>
             <TabPanel px={0} pt={4}>
-              <ReparacionTab onChanged={handleChanged} />
+              <ReparacionTab
+                onChanged={handleChanged}
+                editRepair={editRepair}
+                onEditDone={handleEditDone}
+              />
             </TabPanel>
             <TabPanel px={0} pt={4}>
               <InformesTab />

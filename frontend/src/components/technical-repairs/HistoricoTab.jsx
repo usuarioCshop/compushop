@@ -47,6 +47,7 @@ import {
   FiDownload,
   FiEdit,
   FiFileText,
+  FiPrinter,
   FiRefreshCw,
   FiSearch,
   FiTrash2,
@@ -60,6 +61,7 @@ import {
   PAGE_SIZE,
   buildFilterParams,
   downloadBlob,
+  downloadRepairReceipt,
   formatCurrency,
   formatDateOnly,
   formatDateTime,
@@ -207,6 +209,27 @@ export default function HistoricoTab({ onChanged, onEdit }) {
     } catch (error) {
       toast({
         title: 'No se pudo eliminar',
+        description: error.response?.data?.error,
+        status: 'error',
+        duration: 4000,
+        isClosable: true,
+      });
+    }
+  };
+
+  const handleReceipt = async (kind) => {
+    if (!detailRepair) return;
+    try {
+      await downloadRepairReceipt(detailRepair.id, kind);
+      toast({
+        title: kind === 'intake' ? 'Comprobante de entrada descargado' : 'Comprobante de entrega descargado',
+        status: 'success',
+        duration: 3000,
+        isClosable: true,
+      });
+    } catch (error) {
+      toast({
+        title: 'No se pudo generar el comprobante',
         description: error.response?.data?.error,
         status: 'error',
         duration: 4000,
@@ -538,9 +561,25 @@ export default function HistoricoTab({ onChanged, onEdit }) {
             ) : null}
           </ModalBody>
           <ModalFooter>
-            <HStack>
+            <HStack flexWrap="wrap">
               <Button variant="outline" onClick={() => setDetailOpen(false)}>
                 Cerrar
+              </Button>
+              <Button
+                variant="outline"
+                leftIcon={<FiPrinter />}
+                onClick={() => handleReceipt('intake')}
+                isDisabled={!detailRepair}
+              >
+                Comprobante de entrada
+              </Button>
+              <Button
+                variant="outline"
+                leftIcon={<FiPrinter />}
+                onClick={() => handleReceipt('delivery')}
+                isDisabled={!detailRepair}
+              >
+                Comprobante de entrega
               </Button>
               <Button
                 colorScheme="brand"

@@ -61,7 +61,7 @@ function toForm(repair) {
 }
 
 // Espacio de trabajo para diagnosticar, cargar repuestos y actualizar el estado.
-export default function ReparacionTab({ onChanged }) {
+export default function ReparacionTab({ onChanged, editRepair, onEditDone }) {
   const toast = useToast();
   const [repairs, setRepairs] = useState([]);
   const [listLoading, setListLoading] = useState(true);
@@ -160,6 +160,13 @@ export default function ReparacionTab({ onChanged }) {
     fetchCatalog('');
   }, [fetchList, fetchStatuses, fetchTechnicians, fetchCatalog]);
 
+  useEffect(() => {
+    if (!editRepair?.id) return;
+    setSelectedId(editRepair.id);
+    loadDetail(editRepair.id);
+    onEditDone?.();
+  }, [editRepair, loadDetail, onEditDone]);
+
   const filteredRepairs = useMemo(() => {
     const term = search.trim().toLowerCase();
     if (!term) return repairs;
@@ -192,6 +199,11 @@ export default function ReparacionTab({ onChanged }) {
         setSaving(false);
         return;
       }
+      const deliveredAtDate = form.delivered_at ? new Date(form.delivered_at) : null;
+      const deliveredAtIso =
+        deliveredAtDate && !Number.isNaN(deliveredAtDate.getTime())
+          ? deliveredAtDate.toISOString()
+          : null;
       const payload = {
         diagnosis: form.diagnosis,
         labor_price: form.labor_price === '' ? 0 : Number(form.labor_price),
@@ -203,7 +215,7 @@ export default function ReparacionTab({ onChanged }) {
         notes: form.notes,
         status: form.status,
         assigned_to: form.assigned_to === '' ? null : Number(form.assigned_to),
-        delivered_at: form.delivered_at || null,
+        delivered_at: deliveredAtIso,
         parts: form.parts.map((line) => {
           const part = {
             product_id: line.product_id,
@@ -357,7 +369,7 @@ export default function ReparacionTab({ onChanged }) {
                           ...prev,
                           status: nextStatus,
                           delivered_at:
-                            nextStatus === 'entregado' && !prev.delivered_at
+                            nextStatus === 'entregado' && prev.status !== 'entregado'
                               ? toDateTimeInput(new Date().toISOString())
                               : prev.delivered_at,
                         }));
