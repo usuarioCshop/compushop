@@ -1,0 +1,442 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Admin Compushop - Panel dividido fluido</title>
+  <style>
+    :root {
+      --bg: #f4f6f8;
+      --surface: #ffffff;
+      --surface-alt: #fbfcfd;
+      --ink: #18212b;
+      --muted: #687786;
+      --line: #dfe6ee;
+      --line-strong: #c8d6e5;
+      --brand: #2463eb;
+      --brand-soft: #ebf2ff;
+      --teal: #17926f;
+      --teal-soft: #eaf8f3;
+      --amber: #d97706;
+      --amber-soft: #fff6e5;
+      --red: #dc4a5a;
+      --red-soft: #fdeef0;
+      --radius: 14px;
+      --font: "Inter", "Avenir Next", "Segoe UI", Roboto, sans-serif;
+      --mono: "JetBrains Mono", "SFMono-Regular", Consolas, monospace;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: var(--font); color: var(--ink); background: var(--bg); }
+    button, input, select { font: inherit; color: inherit; }
+    button { cursor: pointer; }
+    .app { min-height: 100vh; display: grid; grid-template-columns: 84px 360px minmax(0, 1fr); }
+    .rail {
+      background: #fbfcfe;
+      border-right: 1px solid var(--line);
+      padding: 18px 14px;
+      display: flex; flex-direction: column; align-items: center; gap: 12px;
+    }
+    .mark {
+      width: 44px; height: 44px; border-radius: 14px;
+      background: linear-gradient(135deg, #2463eb, #4f8df7);
+      color: #fff; display: grid; place-items: center; font-weight: 800; font-size: 15px;
+      margin-bottom: 10px; box-shadow: 0 10px 20px rgba(36,99,235,0.25);
+    }
+    .rail-btn {
+      width: 48px; height: 48px; border-radius: 14px; border: 1px solid transparent;
+      background: transparent; color: #6a7a8b; display: grid; place-items: center; position: relative;
+    }
+    .rail-btn:hover { background: #f1f5f9; color: var(--ink); }
+    .rail-btn.active { background: var(--brand-soft); color: var(--brand); border-color: #d5e4fb; }
+    .rail-btn .dot {
+      position: absolute; top: 8px; right: 8px; width: 8px; height: 8px; border-radius: 50%;
+      background: #e05a6a; box-shadow: 0 0 0 2px #fbfcfe;
+    }
+    .rail-spacer { flex: 1; }
+    .icon { width: 20px; height: 20px; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+
+    .list-pane {
+      background: #f8fafc; border-right: 1px solid var(--line); min-width: 0;
+      display: flex; flex-direction: column;
+    }
+    .pane-head { padding: 20px 18px 14px; border-bottom: 1px solid var(--line); background: #fbfcfe; }
+    .pane-title { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 14px; }
+    .pane-title h1 { margin: 0; font-size: 22px; letter-spacing: -0.02em; }
+    .count-pill { font-size: 12px; font-weight: 700; color: #4f6580; background: #edf2f7; padding: 5px 10px; border-radius: 999px; }
+    .search {
+      display: flex; align-items: center; gap: 10px; background: var(--surface);
+      border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px;
+    }
+    .search input { border: 0; outline: 0; width: 100%; background: transparent; font-size: 14px; }
+    .search input::placeholder { color: #8797a8; }
+    .chips { display: flex; gap: 8px; padding: 14px 18px; overflow-x: auto; border-bottom: 1px solid var(--line); background: #fbfcfe; }
+    .chip {
+      padding: 8px 12px; border-radius: 999px; border: 1px solid var(--line); background: #fff;
+      font-size: 12px; font-weight: 700; color: #5a6d82; white-space: nowrap;
+    }
+    .chip.active { background: #18212b; color: #fff; border-color: #18212b; }
+    .chip .n { margin-left: 6px; opacity: 0.75; }
+
+    .rows { padding: 8px; overflow: auto; }
+    .row {
+      width: 100%; text-align: left; padding: 14px 12px; border-radius: 14px; border: 1px solid transparent;
+      background: transparent; display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 10px; margin-bottom: 4px;
+    }
+    .row:hover { background: #f1f5f9; }
+    .row.selected { background: #fff; border-color: #cfe0f6; box-shadow: 0 4px 12px rgba(36,99,235,0.06); }
+    .row-top { display: flex; align-items: center; gap: 8px; margin-bottom: 5px; }
+    .oid { font-size: 13px; font-weight: 800; color: #22364d; }
+    .badge {
+      font-size: 10px; font-weight: 800; padding: 4px 8px; border-radius: 999px; text-transform: uppercase; letter-spacing: 0.03em;
+    }
+    .b-pending { background: var(--amber-soft); color: #b36205; }
+    .b-ready { background: var(--teal-soft); color: #157a5c; }
+    .b-pay { background: var(--red-soft); color: #c53f50; }
+    .name { font-size: 14px; font-weight: 600; margin: 0 0 4px; }
+    .meta { font-size: 12px; color: var(--muted); margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .right { text-align: right; }
+    .price { font-size: 14px; font-weight: 800; font-variant-numeric: tabular-nums; margin-bottom: 6px; }
+    .time { font-size: 12px; color: #7a8a9a; }
+
+    .detail { min-width: 0; display: flex; flex-direction: column; background: var(--bg); }
+    .detail-top {
+      padding: 18px 24px; background: #fbfcfe; border-bottom: 1px solid var(--line);
+      display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap;
+    }
+    .breadcrumb { font-size: 12px; color: var(--muted); margin-bottom: 6px; font-weight: 600; }
+    .detail-title { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+    .detail-title h2 { margin: 0; font-size: 28px; letter-spacing: -0.03em; }
+    .status-pill {
+      display: inline-flex; align-items: center; gap: 8px; padding: 8px 12px; border-radius: 999px;
+      background: var(--amber-soft); color: #b36205; font-size: 13px; font-weight: 700;
+    }
+    .status-pill::before { content:""; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+    .detail-actions { display: flex; gap: 10px; flex-wrap: wrap; }
+    .btn {
+      padding: 10px 16px; border-radius: 12px; border: 1px solid var(--line); background: #fff;
+      font-size: 14px; font-weight: 700; display: inline-flex; align-items: center; gap: 8px;
+    }
+    .btn:hover { border-color: var(--line-strong); background: #f9fbfd; }
+    .btn.primary { background: var(--brand); color: #fff; border-color: var(--brand); }
+    .btn.primary:hover { background: #1c58d6; }
+    .btn:focus-visible, .search:focus-within, .chip:focus-visible, .row:focus-visible,
+    .rail-btn:focus-visible, .field input:focus-visible, .field select:focus-visible {
+      outline: 2px solid #8bb3f7; outline-offset: 2px;
+    }
+
+    .detail-body { padding: 22px 24px; display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(300px, 1fr); gap: 18px; align-items: start; }
+    .card { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; }
+    .card-head {
+      padding: 16px 18px; border-bottom: 1px solid var(--line); display: flex;
+      justify-content: space-between; align-items: center; gap: 10px;
+    }
+    .card-head h3 { margin: 0; font-size: 15px; }
+    .card-head span { font-size: 12px; color: var(--muted); }
+    .card-body { padding: 18px; }
+
+    .items { width: 100%; border-collapse: collapse; }
+    .items th { text-align: left; font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; color: #72839a; padding: 0 0 12px; border-bottom: 1px solid var(--line); }
+    .items td { padding: 14px 0; border-bottom: 1px solid #edf1f5; font-size: 14px; vertical-align: top; }
+    .items tr:last-child td { border-bottom: 0; padding-bottom: 0; }
+    .product { display: flex; gap: 12px; align-items: flex-start; }
+    .thumb {
+      width: 42px; height: 42px; border-radius: 10px; background: #eef3f8; border: 1px solid #e3eaf2;
+      display: grid; place-items: center; color: #6b84a2; font-size: 11px; font-weight: 800; flex: 0 0 42px;
+    }
+    .product strong { display: block; font-size: 14px; margin-bottom: 3px; }
+    .product span { font-size: 12px; color: var(--muted); font-family: var(--mono); }
+    .num { font-variant-numeric: tabular-nums; }
+    .sum { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--line); }
+    .sum-row { display: flex; justify-content: space-between; gap: 12px; padding: 5px 0; font-size: 14px; color: #52657a; }
+    .sum-row.total { font-size: 18px; font-weight: 800; color: var(--ink); padding-top: 10px; margin-top: 4px; border-top: 1px dashed #dbe4ee; }
+
+    .stack { display: flex; flex-direction: column; gap: 18px; }
+    .field { margin-bottom: 14px; }
+    .field:last-child { margin-bottom: 0; }
+    .field label { display: block; font-size: 12px; font-weight: 700; color: #5f7186; margin-bottom: 7px; }
+    .field input, .field select {
+      width: 100%; padding: 11px 12px; border-radius: 10px; border: 1px solid var(--line);
+      background: #fbfcfd; font-size: 14px;
+    }
+    .hint { margin: 8px 0 0; font-size: 12px; color: var(--muted); line-height: 1.5; }
+    .info-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    .info-box { padding: 12px; background: #f8fafc; border: 1px solid #ebf0f5; border-radius: 12px; }
+    .info-box .k { font-size: 11px; font-weight: 700; color: #72839a; text-transform: uppercase; letter-spacing: 0.04em; margin-bottom: 5px; }
+    .info-box .v { font-size: 14px; font-weight: 600; color: var(--ink); line-height: 1.4; }
+    .timeline { display: flex; flex-direction: column; gap: 0; }
+    .step { display: flex; gap: 12px; padding: 10px 0; }
+    .step-line { display: flex; flex-direction: column; align-items: center; width: 16px; flex: 0 0 16px; }
+    .step-dot { width: 12px; height: 12px; border-radius: 50%; background: #d5dde7; border: 2px solid #fff; box-shadow: 0 0 0 2px #d5dde7; }
+    .step.done .step-dot { background: var(--teal); box-shadow: 0 0 0 2px #bfe7d8; }
+    .step.current .step-dot { background: var(--amber); box-shadow: 0 0 0 2px #f3dfbf; }
+    .step-bar { width: 2px; flex: 1; background: #e4eaf1; margin-top: 4px; }
+    .step:last-child .step-bar { display: none; }
+    .step strong { display: block; font-size: 13px; margin-bottom: 2px; }
+    .step span { font-size: 12px; color: var(--muted); }
+
+    .banner {
+      margin: 0 24px 24px; padding: 14px 16px; border-radius: 14px; border: 1px solid #cfe0d8;
+      background: #f1f8f5; color: #3e6358; font-size: 13px; line-height: 1.6;
+    }
+    .banner strong { color: #1e4f42; }
+
+    @media (max-width: 1280px) {
+      .app { grid-template-columns: 76px 320px minmax(0,1fr); }
+      .detail-body { grid-template-columns: 1fr; }
+    }
+    @media (max-width: 980px) {
+      .app { grid-template-columns: 1fr; }
+      .rail { flex-direction: row; border-right: 0; border-bottom: 1px solid var(--line); padding: 12px 16px; overflow-x: auto; }
+      .rail-spacer { display: none; }
+      .mark { margin-bottom: 0; margin-right: 8px; }
+      .list-pane { border-right: 0; border-bottom: 1px solid var(--line); max-height: 420px; }
+      .detail-top, .detail-body { padding-left: 16px; padding-right: 16px; }
+      .banner { margin-left: 16px; margin-right: 16px; }
+    }
+    @media (max-width: 640px) {
+      .detail-title h2 { font-size: 24px; }
+      .info-grid { grid-template-columns: 1fr; }
+      .items thead { display: none; }
+      .items, .items tbody, .items tr, .items td { display: block; width: 100%; }
+      .items tr { padding: 12px 0; border-bottom: 1px solid #edf1f5; }
+      .items td { border: 0; padding: 4px 0; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <nav class="rail" aria-label="Secciones">
+      <div class="mark">CS</div>
+      <button class="rail-btn active" type="button" aria-label="Pedidos" title="Pedidos">
+        <svg class="icon" viewBox="0 0 24 24"><path d="M6 7h15l-1.5 9h-13z"/><circle cx="9" cy="19" r="1.5"/><circle cx="18" cy="19" r="1.5"/><path d="M6 7 5 4H2"/></svg>
+        <span class="dot"></span>
+      </button>
+      <button class="rail-btn" type="button" aria-label="Productos" title="Productos">
+        <svg class="icon" viewBox="0 0 24 24"><path d="M21 8 12 13 3 8l9-5 9 5Z"/><path d="m3 8 9 5 9-5M12 13v8"/></svg>
+      </button>
+      <button class="rail-btn" type="button" aria-label="Servicio técnico" title="Servicio técnico">
+        <svg class="icon" viewBox="0 0 24 24"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>
+      </button>
+      <button class="rail-btn" type="button" aria-label="Caja" title="Caja">
+        <svg class="icon" viewBox="0 0 24 24"><path d="M12 2v20"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
+      </button>
+      <button class="rail-btn" type="button" aria-label="Facturación" title="Facturación">
+        <svg class="icon" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M16 13H8M16 17H8"/></svg>
+      </button>
+      <button class="rail-btn" type="button" aria-label="Clientes" title="Clientes">
+        <svg class="icon" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/></svg>
+      </button>
+      <div class="rail-spacer"></div>
+      <button class="rail-btn" type="button" aria-label="Configuración" title="Configuración">
+        <svg class="icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1 1 0 0 0 .2 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1 1 0 0 0-1.8.2 1 1 0 0 0-.2.6V21a2 2 0 0 1-4 0v-.1a1 1 0 0 0-1.8-.2 1 1 0 0 0-1.8.2l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1 1 0 0 0-.2-1.8 1 1 0 0 0-.6-.2H3a2 2 0 0 1 0-4h.1a1 1 0 0 0 .2-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1 1 0 0 0 1.8-.2 1 1 0 0 0 .2-.6V3a2 2 0 0 1 4 0v.1a1 1 0 0 0 1.8.2 1 1 0 0 0 1.8-.2l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1 1 0 0 0 .2 1.8 1 1 0 0 0 .6.2H21a2 2 0 0 1 0 4h-.1a1 1 0 0 0-.5.1Z"/></svg>
+      </button>
+    </nav>
+
+    <aside class="list-pane" aria-label="Lista de pedidos">
+      <div class="pane-head">
+        <div class="pane-title">
+          <h1>Pedidos</h1>
+          <span class="count-pill">24 abiertos</span>
+        </div>
+        <label class="search">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <input type="search" placeholder="Buscar por cliente, Nº o producto..." aria-label="Buscar pedidos">
+        </label>
+      </div>
+      <div class="chips" aria-label="Filtros">
+        <button class="chip active" type="button">Por resolver <span class="n">5</span></button>
+        <button class="chip" type="button">Pendientes <span class="n">3</span></button>
+        <button class="chip" type="button">Listos <span class="n">2</span></button>
+        <button class="chip" type="button">Todos</button>
+      </div>
+      <div class="rows">
+        <button class="row selected" type="button" aria-current="true">
+          <div>
+            <div class="row-top"><span class="oid">#1048</span><span class="badge b-pending">Pendiente</span></div>
+            <p class="name">María González</p>
+            <p class="meta">Auricular JBL Tune 520 + Cable USB-C</p>
+          </div>
+          <div class="right"><div class="price">$ 45.200</div><div class="time">12 min</div></div>
+        </button>
+        <button class="row" type="button">
+          <div>
+            <div class="row-top"><span class="oid">#1047</span><span class="badge b-ready">Listo</span></div>
+            <p class="name">Lucas Fernández</p>
+            <p class="meta">Monitor Samsung 24" FHD</p>
+          </div>
+          <div class="right"><div class="price">$ 128.000</div><div class="time">35 min</div></div>
+        </button>
+        <button class="row" type="button">
+          <div>
+            <div class="row-top"><span class="oid">#1046</span><span class="badge b-pay">Pago a revisar</span></div>
+            <p class="name">Carla Pérez</p>
+            <p class="meta">Teclado Redragon + Mouse Logitech</p>
+          </div>
+          <div class="right"><div class="price">$ 32.800</div><div class="time">10:15</div></div>
+        </button>
+        <button class="row" type="button">
+          <div>
+            <div class="row-top"><span class="oid">#1045</span><span class="badge b-pending">En preparación</span></div>
+            <p class="name">Diego Romero</p>
+            <p class="meta">Memoria RAM 16GB DDR4</p>
+          </div>
+          <div class="right"><div class="price">$ 18.500</div><div class="time">Ayer</div></div>
+        </button>
+        <button class="row" type="button">
+          <div>
+            <div class="row-top"><span class="oid">#1044</span><span class="badge b-ready">Listo</span></div>
+            <p class="name">Sofía Martínez</p>
+            <p class="meta">SSD Kingston 480GB</p>
+          </div>
+          <div class="right"><div class="price">$ 52.900</div><div class="time">Ayer</div></div>
+        </button>
+      </div>
+    </aside>
+
+    <main class="detail">
+      <header class="detail-top">
+        <div>
+          <div class="breadcrumb">Pedidos / Por resolver</div>
+          <div class="detail-title">
+            <h2>Pedido #1048</h2>
+            <span class="status-pill">Pendiente</span>
+          </div>
+        </div>
+        <div class="detail-actions">
+          <button class="btn" type="button">Imprimir</button>
+          <button class="btn" type="button">Editar</button>
+          <button class="btn primary" type="button">Confirmar pedido</button>
+        </div>
+      </header>
+
+      <div class="detail-body">
+        <section class="card" aria-label="Detalle del pedido">
+          <div class="card-head">
+            <h3>Productos del pedido</h3>
+            <span>2 ítems · Retiro en local</span>
+          </div>
+          <div class="card-body">
+            <table class="items">
+              <thead>
+                <tr>
+                  <th>Producto</th>
+                  <th>Cant.</th>
+                  <th>Precio</th>
+                  <th style="text-align:right;">Subtotal</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>
+                    <div class="product">
+                      <div class="thumb">JBL</div>
+                      <div>
+                        <strong>Auricular JBL Tune 520BT</strong>
+                        <span>COD: 7501234567890</span>
+                      </div>
+                    </div>
+                  </td>
+                  <td class="num">1</td>
+                  <td class="num">$ 39.900</td>
+                  <td class="num" style="text-align:right; font-weight:700;">$ 39.900</td>
+                </tr>
+                <tr>
+                  <td>
+                    <div class="product">
+                      <div class="thumb">USB</div>
+                      <div>
+                        <strong>Cable USB-C reforzado 1m</strong>
+                        <span>COD: 7798765432101</span>
+                      </div>
+                    </div>
+                  </td>
+                  <td class="num">1</td>
+                  <td class="num">$ 5.300</td>
+                  <td class="num" style="text-align:right; font-weight:700;">$ 5.300</td>
+                </tr>
+              </tbody>
+            </table>
+            <div class="sum">
+              <div class="sum-row"><span>Subtotal</span><span class="num">$ 45.200</span></div>
+              <div class="sum-row"><span>Envío</span><span>Retira en local</span></div>
+              <div class="sum-row total"><span>Total</span><span class="num">$ 45.200</span></div>
+            </div>
+          </div>
+        </section>
+
+        <div class="stack">
+          <section class="card" aria-label="Estado y cliente">
+            <div class="card-head">
+              <h3>Resolver rápido</h3>
+              <span>Sin salir de la lista</span>
+            </div>
+            <div class="card-body">
+              <div class="field">
+                <label for="estado">Estado del pedido</label>
+                <select id="estado">
+                  <option selected>Pendiente</option>
+                  <option>Confirmado</option>
+                  <option>En preparación</option>
+                  <option>Listo para retirar</option>
+                  <option>Entregado</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="nota">Nota interna (opcional)</label>
+                <input id="nota" type="text" placeholder="Ej: llama antes de venir">
+                <p class="hint">El cambio de estado se guarda acá mismo y la lista se actualiza al instante.</p>
+              </div>
+              <div class="info-grid" style="margin-top: 16px;">
+                <div class="info-box">
+                  <div class="k">Cliente</div>
+                  <div class="v">María González</div>
+                </div>
+                <div class="info-box">
+                  <div class="k">WhatsApp</div>
+                  <div class="v">+54 9 351 555-0148</div>
+                </div>
+                <div class="info-box">
+                  <div class="k">Pago</div>
+                  <div class="v">Transferencia</div>
+                </div>
+                <div class="info-box">
+                  <div class="k">Creado</div>
+                  <div class="v">Hoy, 10:42</div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <section class="card" aria-label="Movimiento">
+            <div class="card-head">
+              <h3>Movimiento</h3>
+              <span>Historial corto</span>
+            </div>
+            <div class="card-body">
+              <div class="timeline">
+                <div class="step done">
+                  <div class="step-line"><span class="step-dot"></span><span class="step-bar"></span></div>
+                  <div><strong>Pedido recibido</strong><span>Hoy 10:42 · Desde la tienda web</span></div>
+                </div>
+                <div class="step current">
+                  <div class="step-line"><span class="step-dot"></span><span class="step-bar"></span></div>
+                  <div><strong>Pendiente de confirmación</strong><span>Esperando revisión de pago</span></div>
+                </div>
+                <div class="step">
+                  <div class="step-line"><span class="step-dot"></span><span class="step-bar"></span></div>
+                  <div><strong>Listo para retirar</strong><span>Próximo paso</span></div>
+                </div>
+              </div>
+            </div>
+          </section>
+        </div>
+      </div>
+
+      <p class="banner"><strong>Idea de esta propuesta:</strong> vista dividida (lista + detalle). Permite revisar y resolver pedidos uno tras otro sin volver atrás, con cambio de estado y datos clave siempre visibles. Es la más rápida para trabajo repetitivo.</p>
+    </main>
+  </div>
+</body>
+</html>

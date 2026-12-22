@@ -19,9 +19,9 @@ import HistoricoTab from '../components/technical-repairs/HistoricoTab';
 import ReparacionTab from '../components/technical-repairs/ReparacionTab';
 import InformesTab from '../components/technical-repairs/InformesTab';
 import KpiCards from '../components/technical-repairs/KpiCards';
-import AdminHorizontalNav from './admin/AdminHorizontalNav';
+import AdminShell from './admin/AdminShell';
 
-// Dashboard de servicio tecnico con Entrada, Historico, Reparacion e Informes.
+// Dashboard de servicio tecnico con Historico, Entrada, Reparacion e Informes.
 export default function TechnicalRepairs() {
   const { isTecnico } = useAuth();
   const toast = useToast();
@@ -58,23 +58,25 @@ export default function TechnicalRepairs() {
     setHistoricoKey((k) => k + 1);
   }, [fetchStats]);
 
+  const handleEditDone = useCallback(() => {
+    setEditRepair(null);
+  }, []);
+
   if (!isTecnico) {
     return (
-      <Box overflowX="hidden">
-        <AdminHorizontalNav />
+      <AdminShell>
         <Container maxW="4xl" py={20} textAlign="center">
           <Text fontSize="lg" color="fg.muted">
             No tenés permisos para acceder a Servicio Técnico.
           </Text>
         </Container>
-      </Box>
+      </AdminShell>
     );
   }
 
   return (
-    <Box overflowX="hidden">
-      <AdminHorizontalNav />
-      <Container maxW="9xl" py={6} px={4}>
+    <AdminShell>
+      <Container maxW="9xl" px={0} py={0}>
       <VStack align="stretch" spacing={5}>
         <Box>
           <Heading as="h2" size="lg" letterSpacing="-0.02em">
@@ -88,33 +90,33 @@ export default function TechnicalRepairs() {
         <KpiCards stats={stats} loading={statsLoading} />
 
         <Tabs colorScheme="brand" variant="enclosed" index={tabIndex} onChange={setTabIndex}>
-          <TabList overflowX="auto" flexWrap={{ base: 'nowrap', md: 'wrap' }}>
-            <Tab>Entrada</Tab>
+          <TabList flexWrap="wrap">
             <Tab>Histórico de Órdenes</Tab>
+            <Tab>Entrada</Tab>
             <Tab>Reparación</Tab>
             <Tab>Informes</Tab>
           </TabList>
 
           <TabPanels>
             <TabPanel px={0} pt={4}>
-              <EntradaTab
-                onChanged={handleChanged}
-                editRepair={editRepair}
-                onEditDone={() => setEditRepair(null)}
-              />
-            </TabPanel>
-            <TabPanel px={0} pt={4}>
               <HistoricoTab
                 key={historicoKey}
                 onChanged={handleChanged}
                 onEdit={(repair) => {
                   setEditRepair(repair);
-                  setTabIndex(0);
+                  setTabIndex(2);
                 }}
               />
             </TabPanel>
             <TabPanel px={0} pt={4}>
-              <ReparacionTab onChanged={handleChanged} />
+              <EntradaTab onChanged={handleChanged} />
+            </TabPanel>
+            <TabPanel px={0} pt={4}>
+              <ReparacionTab
+                onChanged={handleChanged}
+                editRepair={editRepair}
+                onEditDone={handleEditDone}
+              />
             </TabPanel>
             <TabPanel px={0} pt={4}>
               <InformesTab />
@@ -123,6 +125,6 @@ export default function TechnicalRepairs() {
         </Tabs>
       </VStack>
     </Container>
-    </Box>
+    </AdminShell>
   );
 }

@@ -158,6 +158,8 @@ router.post('/technical-repairs/parts-catalog', authenticate, requireTecnico, te
 router.get('/technical-repairs/reports/export', authenticate, requireTecnico, validate(technicalReportQuerySchema), technicalRepairsCtrl.exportReportCsv);
 router.get('/technical-repairs/reports', authenticate, requireTecnico, validate(technicalReportQuerySchema), technicalRepairsCtrl.getReport);
 router.get('/technical-repairs/:id', authenticate, requireTecnico, validate(technicalRepairIdSchema), technicalRepairsCtrl.getOne);
+router.get('/technical-repairs/:id/receipt/intake', authenticate, requireTecnico, validate(technicalRepairIdSchema), technicalRepairsCtrl.getIntakeReceipt);
+router.get('/technical-repairs/:id/receipt/delivery', authenticate, requireTecnico, validate(technicalRepairIdSchema), technicalRepairsCtrl.getDeliveryReceipt);
 router.put(
   '/technical-repairs/:id',
   authenticate,
@@ -280,6 +282,7 @@ router.get('/health', async (req, res) => {
 });
 
 // ========== CASH (Caja, admin/superadmin) ==========
+router.get('/cash/bootstrap', authenticate, requireAdmin, cashCtrl.getBootstrap);
 router.get('/cash/session/current', authenticate, requireAdmin, cashCtrl.getCurrentSession);
 router.get('/cash/sessions', authenticate, requireAdmin, cashCtrl.listSessions);
 router.post('/cash/sessions/open', authenticate, requireAdmin, validate(openSessionSchema), cashCtrl.openSession);

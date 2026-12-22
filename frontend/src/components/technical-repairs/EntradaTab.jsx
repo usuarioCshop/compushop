@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Box,
   Button,
@@ -33,10 +33,10 @@ import {
   VStack,
   useToast,
 } from '@chakra-ui/react';
-import { FiImage, FiPlus, FiRefreshCw, FiSearch, FiUserPlus } from 'react-icons/fi';
+import { FiImage, FiPlus, FiRefreshCw, FiSearch, FiUpload, FiUserPlus } from 'react-icons/fi';
 import api from '../../api/client';
 import {
-  DEFAULT_STATUSES,
+  downloadRepairReceipt,
   emptyForm,
   isEmail,
   statusLabel,
@@ -50,6 +50,7 @@ export default function EntradaTab({ onChanged, editRepair, onEditDone }) {
   const toast = useToast();
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const fileInputRef = useRef(null);
   const [editingId, setEditingId] = useState(null);
   const [selectedRepair, setSelectedRepair] = useState(null);
   const [imagePreview, setImagePreview] = useState(null);
@@ -189,10 +190,12 @@ export default function EntradaTab({ onChanged, editRepair, onEditDone }) {
         assigned_to: form.assigned_to ? Number(form.assigned_to) : null,
       };
 
+      let createdId = null;
       if (editingId) {
         await api.put(`/technical-repairs/${editingId}`, payload);
       } else {
-        await api.post('/technical-repairs', payload);
+        const { data } = await api.post('/technical-repairs', payload);
+        createdId = data?.repair?.id;
       }
 
       toast({
@@ -201,6 +204,21 @@ export default function EntradaTab({ onChanged, editRepair, onEditDone }) {
         duration: 3000,
         isClosable: true,
       });
+
+      if (!wasEditing) {
+        try {
+          if (!createdId) throw new Error('La respuesta no incluyó el id de la boleta');
+          await downloadRepairReceipt(createdId, 'intake');
+        } catch (receiptError) {
+          toast({
+            title: 'No se pudo descargar el comprobante de entrada',
+            description: 'La boleta se creó igual. Podés descargarlo desde el historial.',
+            status: 'warning',
+            duration: 4000,
+            isClosable: true,
+          });
+        }
+      }
 
       resetForm();
       loadNextTicket();
@@ -279,12 +297,14 @@ export default function EntradaTab({ onChanged, editRepair, onEditDone }) {
         duration: 3000,
         isClosable: true,
       });
+      e.target.value = '';
       return;
     }
     const reader = new FileReader();
     reader.onload = (ev) => setImagePreview(ev.target.result);
     reader.readAsDataURL(file);
     handleImageUpload(file);
+    e.target.value = '';
   };
 
   const openCatalogModal = (type) => {
@@ -468,10 +488,6 @@ export default function EntradaTab({ onChanged, editRepair, onEditDone }) {
     }
   };
 
-  const statusOptions = catalogs.status.length
-    ? catalogs.status
-    : DEFAULT_STATUSES.map((name, index) => ({ id: `default-${index}`, name }));
-
   return (
     <>
       <VStack spacing={4} align="stretch">
@@ -532,17 +548,6 @@ export default function EntradaTab({ onChanged, editRepair, onEditDone }) {
                     <Input
                       value={form.ticket_number}
                       onChange={(e) => setForm({ ...form, ticket_number: e.target.value })}
-                    />
-                  </FormControl>
-
-                  <FormControl isRequired>
-                    <FormLabel>Estado</FormLabel>
-                    <CatalogSelect
-                      type="status"
-                      value={form.status}
-                      options={statusOptions}
-                      onChange={(value) => setForm({ ...form, status: value })}
-                      onAdd={() => openCatalogModal('status')}
                     />
                   </FormControl>
 
@@ -715,15 +720,28 @@ export default function EntradaTab({ onChanged, editRepair, onEditDone }) {
                     <FormControl>
                       <FormLabel>Imagen del equipo</FormLabel>
                       <HStack spacing={3} align="center" flexWrap="wrap">
-                        <Input
+                        <input
+                          ref={fileInputRef}
                           type="file"
                           accept="image/jpeg,image/png,image/webp,image/gif"
+                          hidden
                           onChange={handleImageChange}
-                          isDisabled={uploading}
                         />
+                        <Button
+                          type="button"
+                          leftIcon={<FiUpload />}
+                          onClick={() => fileInputRef.current?.click()}
+                          isLoading={uploading}
+                          loadingText="Subiendo..."
+                          variant="outline"
+                          flexShrink={0}
+                        >
+                          Cargar imagen
+                        </Button>
                         {imagePreview && (
                           <Button
                             type="button"
+                            variant="ghost"
                             size="sm"
                             leftIcon={<FiImage />}
                             onClick={() => setOpenImageModal(true)}
@@ -732,16 +750,11 @@ export default function EntradaTab({ onChanged, editRepair, onEditDone }) {
                           </Button>
                         )}
                         {form.image_url && (
-                          <Link href={form.image_url} isExternal color="brand.500">
+                          <Link href={form.image_url} isExternal color="brand.500" fontSize="sm">
                             Abrir imagen
                           </Link>
                         )}
                       </HStack>
-                      {uploading && (
-                        <Text fontSize="xs" color="fg.muted">
-                          Subiendo imagen...
-                        </Text>
-                      )}
                     </FormControl>
                   </GridItem>
                 </Grid>
@@ -775,7 +788,7 @@ export default function EntradaTab({ onChanged, editRepair, onEditDone }) {
               <Input
                 value={catalogName}
                 onChange={(e) => setCatalogName(e.target.value)}
-                placeholder={catalogType === 'status' ? 'Ej: listo para entregar' : 'Ej: Tablet'}
+                placeholder={catalogType === 'status' ? 'Ej: reparado' : 'Ej: Tablet'}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter') {
                     e.preventDefault();

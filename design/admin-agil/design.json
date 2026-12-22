@@ -1,0 +1,90 @@
+{
+  "title": "Admin Compushop más ágil",
+  "brief": "Rediseño del admin de Compushop basado en la dirección 'Centro de comando' (01). Mismas estructura y lenguaje visual aplicados a cada sección: sidebar, métricas arriba, contenido operativo y acciones rápidas.",
+  "artboards": [
+    {
+      "file": "01-command-center.html",
+      "title": "Resumen (Centro de comando)",
+      "tradeoff": "Máxima visibilidad de métricas y urgencias; más denso, pero todo a mano.",
+      "width": 1440,
+      "height": 960
+    },
+    {
+      "file": "04-productos.html",
+      "title": "Productos",
+      "tradeoff": "Listado con stock/código de barras visible y carga rápida; tabla densa en mobile.",
+      "width": 1440,
+      "height": 960
+    },
+    {
+      "file": "05-pedidos.html",
+      "title": "Pedidos",
+      "tradeoff": "Lista + detalle para resolver sin cambiar de pantalla; menos espacio para histórico largo.",
+      "width": 1440,
+      "height": 960
+    },
+    {
+      "file": "11-servicios.html",
+      "title": "Servicios",
+      "tradeoff": "Tarjetas con precio/estado, fácil de editar; menos compacto que una tabla.",
+      "width": 1440,
+      "height": 960
+    },
+    {
+      "file": "06-servicio-tecnico.html",
+      "title": "Servicio técnico",
+      "tradeoff": "Tablero por estado muy visual; requiere scroll horizontal en pantallas chicas.",
+      "width": 1440,
+      "height": 1100
+    },
+    {
+      "file": "07-caja.html",
+      "title": "Caja",
+      "tradeoff": "Saldo y registro rápido juntos; ideal para operación diaria.",
+      "width": 1440,
+      "height": 960
+    },
+    {
+      "file": "08-facturacion.html",
+      "title": "Facturación",
+      "tradeoff": "Historial + emisión rápida en una vista; formulario compacto.",
+      "width": 1440,
+      "height": 960
+    },
+    {
+      "file": "10-usuarios.html",
+      "title": "Clientes",
+      "tradeoff": "Directorio claro y buscable; vista simple sin ficha detallada.",
+      "width": 1440,
+      "height": 960
+    },
+    {
+      "file": "12-mensajes.html",
+      "title": "Mensajes",
+      "tradeoff": "Bandeja + lectura tipo mail; cómodo en desktop, apilado en mobile.",
+      "width": 1440,
+      "height": 960
+    },
+    {
+      "file": "09-configuracion.html",
+      "title": "Configuración",
+      "tradeoff": "Ajustes agrupados por tema; cada bloque se guarda por separado.",
+      "width": 1440,
+      "height": 1100
+    },
+    {
+      "file": "02-task-first-workspace.html",
+      "title": "Alternativa descartada: espacio por tareas",
+      "tradeoff": "Variante exploratoria enfocada en cola única.",
+      "width": 1440,
+      "height": 960
+    },
+    {
+      "file": "03-split-fluid.html",
+      "title": "Alternativa descartada: panel dividido fluido",
+      "tradeoff": "Variante exploratoria lista+detalle a pantalla completa.",
+      "width": 1440,
+      "height": 960
+    }
+  ]
+}

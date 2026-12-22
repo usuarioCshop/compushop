@@ -1,6 +1,7 @@
 const db = require('../db/database');
 const bcrypt = require('bcryptjs');
 const { syncRepairCashMovement, voidMovementByOrigin } = require('./cashController');
+const { getIssuerSnapshot, sendRepairReceiptPdf } = require('../utils/repairReceiptPdf');
 
 // Calcula el próximo número de boleta con formato AAAA-MM-####### (incremental por mes).
 async function computeNextTicketNumber(dbRunner = db) {
@@ -493,6 +494,7 @@ async function exportCsv(req, res) {
       'Nº boleta',
       'Estado',
       'Recibido',
+      'Fecha entrega',
       'Cliente',
       'DNI',
       'Teléfono',
@@ -519,6 +521,7 @@ async function exportCsv(req, res) {
       repair.ticket_number,
       repair.status,
       formatDateTime(repair.received_at),
+      formatDateTime(repair.delivered_at),
       repair.client_name,
       repair.client_id,
       repair.client_phone,
@@ -556,7 +559,6 @@ async function getStats(req, res) {
       SELECT
         COUNT(*) AS total,
         COUNT(*) FILTER (WHERE t.status = 'pendiente') AS pendientes,
-        COUNT(*) FILTER (WHERE t.status = 'en_proceso') AS en_proceso,
         COUNT(*) FILTER (WHERE t.status = 'reparado') AS reparados,
         COUNT(*) FILTER (WHERE t.status = 'entregado') AS entregados,
         COUNT(*) FILTER (WHERE t.status = 'cancelado') AS cancelados,
@@ -857,13 +859,15 @@ async function create(req, res) {
 
     const repair = await db.transaction(async (tx) => {
       const status = body.status || 'pendiente';
+      const deliveredAt =
+        body.delivered_at || (status === 'entregado' ? new Date().toISOString() : null);
       const inserted = await tx.prepare(`
         INSERT INTO technical_repairs (
           ticket_number, status, client_name, client_address, client_id, client_email, client_phone,
           article, brand, model, serial_number, damage_reported, notes, image_url, probable_repair_date,
-          assigned_to, diagnosis, labor_price, labor_iva_enabled, labor_iva_rate
+          assigned_to, diagnosis, labor_price, labor_iva_enabled, labor_iva_rate, delivered_at
         )
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21)
         RETURNING *
       `).run(
         ticketNumber,
@@ -885,7 +889,8 @@ async function create(req, res) {
         body.diagnosis || null,
         body.labor_price ?? 0,
         body.labor_iva_enabled ?? false,
-        body.labor_iva_rate ?? 21
+        body.labor_iva_rate ?? 21,
+        deliveredAt
       );
 
       const created = inserted.rows[0];
@@ -934,6 +939,30 @@ async function getOne(req, res) {
   }
 }
 
+async function sendReceipt(kind, req, res, fallbackMessage) {
+  try {
+    const repair = await fetchRepairWithParts(req.params.id);
+    if (!repair) {
+      return res.status(404).json({ error: 'Orden de reparación no encontrada' });
+    }
+    const issuer = await getIssuerSnapshot(db);
+    await sendRepairReceiptPdf(res, repair, kind, issuer);
+  } catch (error) {
+    if (!res.headersSent) sendError(res, error, fallbackMessage);
+    else console.error(error);
+  }
+}
+
+// GET /api/technical-repairs/:id/receipt/intake  (solo tecnico/admin)
+async function getIntakeReceipt(req, res) {
+  return sendReceipt('intake', req, res, 'Error al generar comprobante de entrada');
+}
+
+// GET /api/technical-repairs/:id/receipt/delivery  (solo tecnico/admin)
+async function getDeliveryReceipt(req, res) {
+  return sendReceipt('delivery', req, res, 'Error al generar comprobante de entrega');
+}
+
 // PUT /api/technical-repairs/:id  (solo tecnico/admin)
 async function update(req, res) {
   try {
@@ -962,6 +991,15 @@ async function update(req, res) {
       }
 
       const newStatus = body.status !== undefined ? body.status : existing.status;
+      let deliveredAt = existing.delivered_at;
+      if (body.delivered_at !== undefined) {
+        deliveredAt = body.delivered_at || null;
+      } else if (newStatus === 'entregado' && existing.status !== 'entregado') {
+        deliveredAt = new Date().toISOString();
+      }
+      if (newStatus === 'entregado' && !deliveredAt) {
+        deliveredAt = new Date().toISOString();
+      }
 
       await tx.prepare(`
         UPDATE technical_repairs SET
@@ -969,8 +1007,8 @@ async function update(req, res) {
           client_email = $6, client_phone = $7, article = $8, brand = $9, model = $10,
           serial_number = $11, damage_reported = $12, notes = $13, image_url = $14,
           probable_repair_date = $15, assigned_to = $16, diagnosis = $17, labor_price = $18,
-          labor_iva_enabled = $19, labor_iva_rate = $20
-        WHERE id = $21
+          labor_iva_enabled = $19, labor_iva_rate = $20, delivered_at = $21
+        WHERE id = $22
       `).run(
         body.ticket_number || existing.ticket_number,
         newStatus,
@@ -992,6 +1030,7 @@ async function update(req, res) {
         body.labor_price !== undefined ? body.labor_price : existing.labor_price,
         body.labor_iva_enabled !== undefined ? body.labor_iva_enabled : existing.labor_iva_enabled,
         body.labor_iva_rate !== undefined ? body.labor_iva_rate : existing.labor_iva_rate,
+        deliveredAt,
         id
       );
 
@@ -1093,6 +1132,8 @@ module.exports = {
   exportCsv,
   create,
   getOne,
+  getIntakeReceipt,
+  getDeliveryReceipt,
   update,
   remove,
   getNextTicket,

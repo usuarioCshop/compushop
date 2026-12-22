@@ -7,7 +7,7 @@ const config = {
 
 // ─── Paleta Compushop (basada en mockup moderno) ────────────────────────────
 // Modo claro: bg #f1f5f9, surface #ffffff, brand azul / accent violeta
-// Modo oscuro: bg #070b14, surface #111827, brand azul (acentuado) / accent violeta
+// Modo oscuro: bg #000000, surface #111827, brand azul (acentuado) / accent violeta
 // Brief: premium profesional. El violeta solo aparece como acento/promo;
 // el azul mantiene la marca. Gradiente unico brand.600 -> accent.700 para hero/banners.
 const brandLight = {
@@ -45,7 +45,7 @@ const semanticTokens = {
 
     // Roles neutros de la paleta
     bg: {
-      canvas: { default: '#f1f5f9', _dark: '#070b14' },   // Fondo principal
+      canvas: { default: '#f1f5f9', _dark: '#000000' },   // Fondo principal
       surface: { default: '#ffffff', _dark: '#111827' },  // Tarjetas / paneles
       subtle: { default: '#f8fafc', _dark: '#1a2332' },   // Fondo secundario
       elevated: { default: '#ffffff', _dark: '#0c1220' }, // Elevado
@@ -63,7 +63,7 @@ const semanticTokens = {
     },
 
     // Tokens internos de Chakra
-    'chakra-body-bg': chakraToken('#f1f5f9', '#070b14'),
+    'chakra-body-bg': chakraToken('#f1f5f9', '#000000'),
     'chakra-body-text': chakraToken('#0f172a', '#f1f5f9'),
     'chakra-subtle-bg': chakraToken('#f8fafc', '#1a2332'),
     'chakra-subtle-text': chakraToken('#475569', '#94a3b8'),

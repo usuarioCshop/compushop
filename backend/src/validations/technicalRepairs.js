@@ -19,6 +19,17 @@ const dateString = z
 
 const optionalDate = z.union([dateString, z.literal('')]).optional().nullable();
 
+const optionalDateTime = z
+  .union([
+    z
+      .string()
+      .trim()
+      .refine((value) => !Number.isNaN(Date.parse(value)), 'Fecha de entrega inválida'),
+    z.literal(''),
+  ])
+  .optional()
+  .nullable();
+
 const optionalEmail = z
   .union([z.string().trim().email('Email del cliente inválido').max(120), z.literal('')])
   .optional()
@@ -73,6 +84,7 @@ const bodySchema = z.object({
   notes: z.string().trim().max(2000).optional().nullable(),
   image_url: z.string().trim().max(500).optional().nullable(),
   probable_repair_date: optionalDate,
+  delivered_at: optionalDateTime,
   assigned_to: optionalAssignedTo,
   diagnosis: z.string().trim().max(4000).optional().nullable(),
   labor_price: optionalMoney,
