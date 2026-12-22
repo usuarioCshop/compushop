@@ -143,27 +143,44 @@ async function validateInvoiceStockAvailability(tx, invoiceId, { lock = false } 
 async function deductInvoiceStock(tx, invoiceId) {
   const needed = await validateInvoiceStockAvailability(tx, invoiceId, { lock: true });
   if (needed.size === 0) return;
-  for (const [pid, qty] of needed.entries()) {
-    const info = await tx.prepare('UPDATE products SET stock = stock - $1 WHERE id = $2 AND stock >= $1').run(qty, pid);
-    if (info.changes === 0) {
-      throw httpError(400, `Stock insuficiente para el producto ${pid} al emitir la factura`);
-    }
+  const pairs = [...needed.entries()];
+  const values = pairs.map((_, i) => `($${i * 2 + 1}::int, $${i * 2 + 2}::numeric)`).join(', ');
+  const params = pairs.flat();
+  const info = await tx.query(
+    `UPDATE products p SET stock = p.stock - v.qty
+     FROM (VALUES ${values}) AS v(id, qty)
+     WHERE p.id = v.id AND p.stock >= v.qty`,
+    params
+  );
+  if (info.rowCount !== pairs.length) {
+    const current = await tx.query('SELECT id, stock FROM products WHERE id = ANY($1::int[])', [pairs.map(([pid]) => pid)]);
+    const byId = new Map(current.rows.map((r) => [Number(r.id), Number(r.stock)]));
+    const failed = pairs.find(([pid, qty]) => (byId.get(pid) ?? -1) < qty) || pairs[0];
+    throw httpError(400, `Stock insuficiente para el producto ${failed[0]} al emitir la factura`);
   }
 }
 
 async function restoreInvoiceStock(tx, invoiceId) {
   const needed = await getStockNeedsForInvoice(tx, invoiceId);
   if (needed.size === 0) return;
-  const ids = [...needed.keys()].sort((a, b) => a - b);
+  const pairs = [...needed.entries()];
+  const ids = pairs.map(([pid]) => pid).sort((a, b) => a - b);
   await tx.query(
     `SELECT id FROM products WHERE id = ANY($1::int[]) ORDER BY id FOR UPDATE`,
     [ids]
   );
-  for (const [pid, qty] of needed.entries()) {
-    const info = await tx.prepare('UPDATE products SET stock = stock + $1 WHERE id = $2').run(qty, pid);
-    if (info.changes === 0) {
-      throw httpError(400, `No se pudo recomponer stock del producto ${pid} al anular la factura`);
-    }
+  const values = pairs.map((_, i) => `($${i * 2 + 1}::int, $${i * 2 + 2}::numeric)`).join(', ');
+  const info = await tx.query(
+    `UPDATE products p SET stock = p.stock + v.qty
+     FROM (VALUES ${values}) AS v(id, qty)
+     WHERE p.id = v.id`,
+    pairs.flat()
+  );
+  if (info.rowCount !== pairs.length) {
+    const current = await tx.query('SELECT id FROM products WHERE id = ANY($1::int[])', [ids]);
+    const present = new Set(current.rows.map((r) => Number(r.id)));
+    const failed = pairs.find(([pid]) => !present.has(pid)) || pairs[0];
+    throw httpError(400, `No se pudo recomponer stock del producto ${failed[0]} al anular la factura`);
   }
 }
 

@@ -38,14 +38,15 @@ export default function Navbar() {
     };
     fetchPending();
     const onPendingChanged = () => { fetchPending(); };
+    const onVisible = () => { if (document.visibilityState === 'visible') fetchPending(); };
     window.addEventListener('orders:pending-changed', onPendingChanged);
-    const intervalId = window.setInterval(fetchPending, 30000);
+    document.addEventListener('visibilitychange', onVisible);
     return () => {
       cancelled = true;
       window.removeEventListener('orders:pending-changed', onPendingChanged);
-      window.clearInterval(intervalId);
+      document.removeEventListener('visibilitychange', onVisible);
     };
-  }, [isAdmin, location.pathname]);
+  }, [isAdmin]);
 
   const barBg = { base: 'rgba(241,245,249,0.88)', _dark: 'rgba(7,11,20,0.88)' };
   const borderColor = { base: 'border.subtle', _dark: 'border.subtle' };
