@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
-  Box, Button, Heading, Table, Thead, Tbody, Tr, Th, Td, Select, Badge, Spinner, Center, useToast, Text,
+  Box, Flex, Button, Heading, Table, Thead, Tbody, Tr, Th, Td, Select, Badge, Spinner, Center, useToast, Text,
   IconButton, Modal, ModalOverlay, ModalContent, ModalHeader, ModalBody, ModalCloseButton, ModalFooter,
   VStack, HStack, Divider, useDisclosure, Checkbox, Link, Image, Textarea, FormControl, FormLabel,
   Input, SimpleGrid,
@@ -108,9 +108,10 @@ export default function AdminOrders() {
       toast({ title: 'Estado actualizado', status: 'success' });
       load(pagination.page, appliedFilters);
       window.dispatchEvent(new Event('orders:pending-changed'));
-      window.setTimeout(() => window.dispatchEvent(new Event('orders:pending-changed')), 300);
+      return true;
     } catch (err) {
       toast({ title: 'Error', description: err.response?.data?.error, status: 'error' });
+      return false;
     }
   };
 
@@ -143,6 +144,33 @@ export default function AdminOrders() {
     }
   };
 
+  const confirmOrder = async () => {
+    if (!selectedOrder) return;
+    const ok = await changeStatus(selectedOrder.id, 'confirmado');
+    if (ok) setSelectedOrder((prev) => (prev ? { ...prev, status: 'confirmado' } : prev));
+  };
+
+  const chargeOrder = async () => {
+    if (!selectedOrder) return;
+    const ok = await changeStatus(selectedOrder.id, 'cobrado');
+    if (ok) setSelectedOrder((prev) => (prev ? { ...prev, status: 'cobrado' } : prev));
+  };
+
+  const billOrder = async () => {
+    if (!selectedOrder) return;
+    if (selectedOrder.status !== 'cobrado') {
+      try {
+        await api.put(`/orders/${selectedOrder.id}/status`, { status: 'cobrado' });
+        window.dispatchEvent(new Event('orders:pending-changed'));
+      } catch (err) {
+        toast({ title: 'No se pudo cobrar antes de facturar', description: err.response?.data?.error || err.message, status: 'error' });
+        return;
+      }
+    }
+    onClose();
+    navigate(`/facturacion?order_id=${selectedOrder.id}`);
+  };
+
   const openDetail = async (id) => {
     setSelectedOrder(null);
     setPrep(loadPrep(id));
@@ -159,16 +187,43 @@ export default function AdminOrders() {
     }
   };
 
-  if (loading) return <Center py={10}><Spinner color="brand.500" /></Center>;
+  const pendingCount = orders.filter((o) => ['pendiente', 'confirmado', 'preparando'].includes(o.status)).length;
+  const billedCount = orders.filter((o) => o.status === 'facturado' || o.status === 'cobrado').length;
+
+  if (loading) return <Center py={16}><Spinner size="xl" color="brand.500" thickness="3px" /></Center>;
+
+  const panelBg = bg;
+  const border = 'border.subtle';
+  const muted = 'fg.muted';
+  const soft = 'blackAlpha.50';
 
   return (
     <Box>
-      <HStack justify="space-between" mb={6} flexWrap="wrap" gap={2}>
-        <Heading size="lg" fontWeight="700" letterSpacing="-0.02em">Pedidos</Heading>
-        <Text fontSize="sm" color="fg.muted">{pagination.total} pedido{pagination.total === 1 ? '' : 's'}</Text>
-      </HStack>
+      <Flex justify="space-between" align={{ base: 'flex-start', md: 'center' }} gap={4} mb={6} wrap="wrap">
+        <Box>
+          <Heading size="lg" fontWeight="800" letterSpacing="-0.03em">Pedidos</Heading>
+          <Text mt={1} color={muted} fontSize="sm">Seguí cada pedido y resolvé desde el detalle.</Text>
+        </Box>
+        <Text fontSize="sm" color={muted}>{pagination.total} pedido{pagination.total === 1 ? '' : 's'}</Text>
+      </Flex>
 
-      <Box bg={bg} borderRadius="lg" borderWidth="1px" borderColor="border.subtle" boxShadow="shadow-card" p={4} mb={4}>
+      <SimpleGrid columns={{ base: 1, sm: 3 }} spacing={4} mb={5}>
+        {[
+          { label: 'Pedidos visibles', value: pagination.total, note: 'Según filtros' },
+          { label: 'Pendientes de acción', value: pendingCount, note: 'En esta página' },
+          { label: 'Cobrados / facturados', value: billedCount, note: 'En esta página' },
+        ].map((c) => (
+          <Box key={c.label} bg={panelBg} border="1px solid" borderColor={border} borderRadius="16px" p={5} boxShadow="0 8px 24px rgba(16,32,51,0.04)">
+            <Flex justify="space-between" align="flex-start" gap={3}>
+              <Text fontSize="sm" color={muted} fontWeight="600">{c.label}</Text>
+              <Badge colorScheme="blue" variant="subtle" borderRadius="full">{c.note}</Badge>
+            </Flex>
+            <Text mt={2} fontSize="30px" fontWeight="800" letterSpacing="-0.03em" lineHeight="1.1">{c.value}</Text>
+          </Box>
+        ))}
+      </SimpleGrid>
+
+      <Box bg={panelBg} borderRadius="16px" borderWidth="1px" borderColor={border} boxShadow="0 8px 24px rgba(16,32,51,0.04)" p={5} mb={4}>
         <SimpleGrid columns={{ base: 1, md: 3, lg: 6 }} spacing={3}>
           <FormControl>
             <FormLabel fontSize="sm">Buscar</FormLabel>
@@ -203,9 +258,16 @@ export default function AdminOrders() {
           </HStack>
         </SimpleGrid>
       </Box>
-      <Box bg={bg} borderRadius="lg" borderWidth="1px" borderColor="border.subtle" boxShadow="shadow-card" overflowX="auto">
+      <Box bg={panelBg} borderRadius="16px" borderWidth="1px" borderColor={border} boxShadow="0 8px 24px rgba(16,32,51,0.04)" overflow="hidden">
+        <Flex px={5} py={4} borderBottom="1px solid" borderColor={border} justify="space-between" gap={4} wrap="wrap">
+          <Box>
+            <Heading size="sm" fontSize="16px">Listado de pedidos</Heading>
+            <Text mt={1} fontSize="13px" color={muted}>Filtrá, cambiá estado o abrí el detalle.</Text>
+          </Box>
+        </Flex>
+        <Box overflowX="auto">
         <Table size="sm">
-          <Thead><Tr><Th>Nº</Th><Th>Cliente</Th><Th>Total</Th><Th>Estado</Th><Th>Fecha</Th><Th></Th></Tr></Thead>
+          <Thead bg="blackAlpha.50" _dark={{ bg: 'whiteAlpha.50' }}><Tr><Th>Nº</Th><Th>Cliente</Th><Th>Total</Th><Th>Estado</Th><Th>Fecha</Th><Th textAlign="right">Acción</Th></Tr></Thead>
           <Tbody>
             {orders.map(o => (
               <Tr key={o.id}>
@@ -324,7 +386,15 @@ export default function AdminOrders() {
                 <Divider />
                 <Box>
                   <Text fontWeight="600" mb={2}>Productos</Text>
-                  <Text fontSize="xs" color="fg.muted" mb={2}>Marcá los ítems preparados (se guarda en este navegador y se borra al pasar el pedido a <strong>enviado</strong>).</Text>
+                  {['pendiente', 'preparando'].includes(selectedOrder.status) && (
+                    <HStack mb={2} align="flex-start" justify="space-between" flexWrap="wrap" gap={2}>
+                      <Text fontSize="xs" color="fg.muted">Marcá los ítems preparados y confirmá el pedido para bloquear la lista.</Text>
+                      <Button size="xs" colorScheme="brand" onClick={confirmOrder}>Confirmar pedido</Button>
+                    </HStack>
+                  )}
+                  {!['pendiente', 'preparando'].includes(selectedOrder.status) && (
+                    <Text fontSize="xs" color="fg.muted" mb={2}>Lista de ítems confirmada.</Text>
+                  )}
                   <Table size="sm" variant="simple">
                     <Thead>
                       <Tr><Th w="40px">Listo</Th><Th>Ítem</Th><Th isNumeric>Cant.</Th><Th isNumeric>Precio</Th><Th isNumeric>Subtotal</Th></Tr>
@@ -338,16 +408,11 @@ export default function AdminOrders() {
                               <Checkbox
                                 isChecked={ready}
                                 colorScheme="green"
+                                isDisabled={!['pendiente', 'preparando'].includes(selectedOrder.status)}
                                 onChange={async (e) => {
                                   const next = { ...prep, [item.id]: e.target.checked };
                                   setPrep(next);
                                   savePrep(selectedOrder.id, next);
-                                  const allChecked = (selectedOrder.items || []).length > 0
-                                    && (selectedOrder.items || []).every((it) => !!next[it.id]);
-                                  if (e.target.checked && allChecked && selectedOrder.status === 'preparando') {
-                                    setSelectedOrder((prev) => (prev ? { ...prev, status: 'confirmado' } : prev));
-                                    await changeStatus(selectedOrder.id, 'confirmado');
-                                  }
                                 }}
                                 aria-label={`Marcar ${item.name} como preparado`}
                               />
@@ -372,6 +437,20 @@ export default function AdminOrders() {
                   <Text fontWeight="700">Total</Text>
                   <Text fontWeight="700" fontSize="lg" color="brand.600">{formatPrice(selectedOrder.total)}</Text>
                 </HStack>
+                {selectedOrder.status === 'confirmado' && (
+                  <HStack justify="flex-end" pt={2}>
+                    {selectedOrder.payment_method === 'efectivo' ? (
+                      <Button colorScheme="green" onClick={chargeOrder}>Cobrar</Button>
+                    ) : (
+                      <Button colorScheme="brand" onClick={billOrder}>Facturar</Button>
+                    )}
+                  </HStack>
+                )}
+                {selectedOrder.status === 'cobrado' && selectedOrder.payment_method === 'transferencia' && (
+                  <HStack justify="flex-end" pt={2}>
+                    <Button colorScheme="brand" onClick={billOrder}>Facturar</Button>
+                  </HStack>
+                )}
               </VStack>
             )}
           </ModalBody>
@@ -401,6 +480,7 @@ export default function AdminOrders() {
           </ModalFooter>
         </ModalContent>
       </Modal>
+      </Box>
     </Box>
   );
 }

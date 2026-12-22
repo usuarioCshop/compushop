@@ -1,0 +1,346 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Admin Compushop - Espacio por tareas</title>
+  <style>
+    :root {
+      --bg: #f6f7f4;
+      --paper: #ffffff;
+      --ink: #17212b;
+      --muted: #667585;
+      --line: #e3e7e2;
+      --line-strong: #cfd8d2;
+      --brand: #1f7a63;
+      --brand-soft: #e8f4f0;
+      --amber: #cc7a1a;
+      --amber-soft: #fbf1e6;
+      --red: #d05252;
+      --red-soft: #fbeeee;
+      --blue: #2f6fbe;
+      --blue-soft: #ebf2fb;
+      --radius: 18px;
+      --font: "Avenir Next", "Nunito Sans", "Segoe UI", sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: var(--font);
+      color: var(--ink);
+      background:
+        linear-gradient(180deg, #fbfcfa 0%, var(--bg) 100%);
+    }
+    button, input { font: inherit; color: inherit; }
+    button { cursor: pointer; }
+    .shell { max-width: 1480px; margin: 0 auto; padding: 22px; }
+    .top {
+      display: flex; justify-content: space-between; align-items: flex-start; gap: 16px;
+      margin-bottom: 20px; flex-wrap: wrap;
+    }
+    .greet small {
+      display: inline-block; font-size: 12px; font-weight: 700; color: #5f8a7d;
+      background: #edf6f3; padding: 6px 10px; border-radius: 999px; margin-bottom: 10px;
+      letter-spacing: 0.03em;
+    }
+    .greet h1 { margin: 0; font-size: 34px; letter-spacing: -0.03em; }
+    .greet p { margin: 8px 0 0; color: var(--muted); font-size: 15px; }
+    .top-right { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+    .search {
+      display: flex; align-items: center; gap: 10px; background: var(--paper);
+      border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; min-width: 300px;
+    }
+    .search input { border: 0; outline: 0; background: transparent; width: 100%; font-size: 14px; }
+    .avatar {
+      width: 42px; height: 42px; border-radius: 14px; background: #1f3a34; color: #eaf6f2;
+      display: grid; place-items: center; font-weight: 800; font-size: 14px;
+    }
+    .btn {
+      border: 1px solid var(--line); background: var(--paper); padding: 11px 16px;
+      border-radius: 12px; font-weight: 700; font-size: 14px;
+    }
+    .btn.primary { background: var(--brand); color: #fff; border-color: var(--brand); }
+    .btn:focus-visible, .search:focus-within, .nav a:focus-visible, .queue-row:focus-visible, .action-card:focus-visible {
+      outline: 2px solid #8bc8b8; outline-offset: 2px;
+    }
+
+    .layout {
+      display: grid;
+      grid-template-columns: 220px minmax(0, 1fr) 320px;
+      gap: 18px;
+      align-items: start;
+    }
+    .panel {
+      background: var(--paper); border: 1px solid var(--line); border-radius: var(--radius);
+    }
+    .nav { padding: 16px; position: sticky; top: 16px; }
+    .nav h2 {
+      margin: 6px 10px 14px; font-size: 12px; text-transform: uppercase; letter-spacing: 0.08em; color: #7b8a86;
+    }
+    .nav a {
+      display: flex; align-items: center; gap: 12px; padding: 11px 12px; margin-bottom: 4px;
+      border-radius: 12px; color: #42524d; text-decoration: none; font-size: 14px; font-weight: 600;
+    }
+    .nav a:hover { background: #f7f9f8; }
+    .nav a.active { background: var(--brand-soft); color: #17614f; }
+    .nav .dot { width: 8px; height: 8px; border-radius: 50%; background: #c7d2cd; }
+    .nav a.active .dot { background: var(--brand); }
+    .nav .badge {
+      margin-left: auto; font-size: 11px; font-weight: 800; background: #eef2f0; color: #5f716b;
+      padding: 3px 8px; border-radius: 999px;
+    }
+    .nav a.active .badge { background: #d7ece6; color: #17614f; }
+
+    .content { min-width: 0; display: flex; flex-direction: column; gap: 18px; }
+    .hero {
+      padding: 22px;
+      display: flex; justify-content: space-between; gap: 18px; align-items: flex-end; flex-wrap: wrap;
+      background: linear-gradient(135deg, #ffffff 0%, #f3f9f7 100%);
+    }
+    .hero h2 { margin: 0; font-size: 22px; letter-spacing: -0.02em; }
+    .hero p { margin: 8px 0 0; color: var(--muted); font-size: 14px; max-width: 620px; line-height: 1.6; }
+    .hero-stats { display: flex; gap: 18px; flex-wrap: wrap; }
+    .hstat { min-width: 120px; }
+    .hstat .n { font-size: 28px; font-weight: 800; letter-spacing: -0.03em; }
+    .hstat .l { font-size: 12px; color: var(--muted); font-weight: 700; margin-top: 4px; text-transform: uppercase; letter-spacing: 0.04em; }
+
+    .board { padding: 8px 20px 6px; }
+    .board-head {
+      display: flex; justify-content: space-between; align-items: center; gap: 12px;
+      padding: 14px 0; border-bottom: 1px solid var(--line); flex-wrap: wrap;
+    }
+    .board-head h3 { margin: 0; font-size: 18px; letter-spacing: -0.01em; }
+    .tabs { display: flex; gap: 8px; flex-wrap: wrap; }
+    .tab {
+      padding: 8px 12px; border-radius: 10px; border: 1px solid transparent; background: transparent;
+      font-size: 13px; font-weight: 700; color: #6a7a76;
+    }
+    .tab.active { background: #f2f7f5; border-color: #dbe9e5; color: #1a6654; }
+    .tab span { margin-left: 6px; color: #7a8a86; }
+    .tab.active span { color: #3d8574; }
+
+    .queue { list-style: none; margin: 0; padding: 0; }
+    .queue-row {
+      display: grid; grid-template-columns: 120px minmax(0, 1.4fr) minmax(0, 1fr) 130px 160px;
+      gap: 14px; align-items: center; padding: 16px 0; border-bottom: 1px solid #ecefee;
+    }
+    .queue-row:last-child { border-bottom: 0; }
+    .id { font-weight: 800; color: #21423a; }
+    .time { display: block; font-size: 12px; color: var(--muted); margin-top: 4px; font-weight: 500; }
+    .who strong { display: block; font-size: 14px; }
+    .who span { font-size: 12px; color: var(--muted); }
+    .status {
+      display: inline-flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 700;
+    }
+    .status i { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
+    .s-pending { color: #b66a10; } .s-pending i { background: #e59a34; }
+    .s-ready { color: #1e7a5f; } .s-ready i { background: #2ca67f; }
+    .s-pay { color: #b34d4d; } .s-pay i { background: #dd6a6a; }
+    .money { font-weight: 800; font-variant-numeric: tabular-nums; }
+    .row-actions { display: flex; gap: 8px; justify-content: flex-end; }
+    .mini {
+      padding: 8px 12px; border-radius: 10px; border: 1px solid var(--line);
+      background: #fff; font-size: 12px; font-weight: 700; color: #48605a;
+    }
+    .mini.go { background: var(--brand-soft); border-color: #cfe5dd; color: #17614f; }
+
+    .aside { display: flex; flex-direction: column; gap: 18px; }
+    .aside .block { padding: 18px; }
+    .block h3 { margin: 0 0 6px; font-size: 16px; letter-spacing: -0.01em; }
+    .block p.lead { margin: 0 0 16px; color: var(--muted); font-size: 13px; line-height: 1.5; }
+    .action-card {
+      width: 100%; text-align: left; padding: 14px; border-radius: 14px;
+      border: 1px solid var(--line); background: #fbfcfb; margin-bottom: 10px;
+      display: flex; gap: 12px; align-items: flex-start;
+    }
+    .action-card:last-child { margin-bottom: 0; }
+    .action-card:hover { border-color: var(--line-strong); background: #f7faf8; }
+    .ic {
+      width: 36px; height: 36px; border-radius: 11px; display: grid; place-items: center;
+      font-size: 18px; flex: 0 0 36px; font-weight: 700;
+    }
+    .ic.green { background: var(--brand-soft); color: var(--brand); }
+    .ic.amber { background: var(--amber-soft); color: #bf6b12; }
+    .ic.blue { background: var(--blue-soft); color: var(--blue); }
+    .action-card strong { display: block; font-size: 14px; margin-bottom: 3px; }
+    .action-card span { font-size: 12px; color: var(--muted); line-height: 1.45; }
+
+    .alert {
+      padding: 12px 0; border-bottom: 1px solid #ecefee; display: flex; gap: 10px;
+    }
+    .alert:last-child { border-bottom: 0; padding-bottom: 0; }
+    .alert:first-of-type { padding-top: 0; }
+    .mark { width: 8px; height: 8px; border-radius: 50%; margin-top: 6px; flex: 0 0 8px; }
+    .mark.red { background: var(--red); } .mark.amber { background: #e39a34; }
+    .alert strong { display: block; font-size: 13px; margin-bottom: 3px; }
+    .alert span { font-size: 12px; color: var(--muted); line-height: 1.45; }
+
+    .note {
+      margin-top: 18px; padding: 16px 18px; border-radius: 16px;
+      background: #f1f7f5; border: 1px solid #d8e8e2; color: #3e5f58; font-size: 13px; line-height: 1.6;
+    }
+    .note strong { color: #1d4d42; }
+
+    @media (max-width: 1280px) {
+      .layout { grid-template-columns: 200px minmax(0, 1fr); }
+      .aside { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); }
+    }
+    @media (max-width: 980px) {
+      .layout { grid-template-columns: 1fr; }
+      .nav { position: static; }
+      .nav-links { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 4px 10px; }
+      .queue-row { grid-template-columns: 100px minmax(0,1fr) 130px; }
+      .queue-row > :nth-child(3), .queue-row > :nth-child(4) { display: none; }
+    }
+    @media (max-width: 640px) {
+      .shell { padding: 14px; }
+      .greet h1 { font-size: 28px; }
+      .search { min-width: 0; width: 100%; }
+      .top-right { width: 100%; }
+      .nav-links { grid-template-columns: 1fr; }
+      .aside { grid-template-columns: 1fr; }
+      .queue-row { grid-template-columns: 1fr; gap: 8px; }
+      .row-actions { justify-content: flex-start; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
+    }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <header class="top">
+      <div class="greet">
+        <small>MIÉRCOLES 16 DE DICIEMBRE</small>
+        <h1>Buen día, Omar</h1>
+        <p>Tenés 5 pedidos por resolver y 2 reparaciones listas para entregar.</p>
+      </div>
+      <div class="top-right">
+        <label class="search">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#70827d" stroke-width="1.8" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <input type="search" placeholder="Buscar pedido, cliente o producto..." aria-label="Buscar">
+        </label>
+        <button class="btn primary" type="button">+ Nuevo producto</button>
+        <div class="avatar" aria-label="Usuario Omar">OM</div>
+      </div>
+    </header>
+
+    <div class="layout">
+      <aside class="panel nav" aria-label="Navegación principal">
+        <h2>Menú</h2>
+        <div class="nav-links">
+          <a class="active" href="#"><span class="dot"></span>Inicio <span class="badge">5</span></a>
+          <a href="#"><span class="dot"></span>Pedidos <span class="badge">5</span></a>
+          <a href="#"><span class="dot"></span>Productos</a>
+          <a href="#"><span class="dot"></span>Servicio técnico <span class="badge">3</span></a>
+          <a href="#"><span class="dot"></span>Caja</a>
+          <a href="#"><span class="dot"></span>Facturación</a>
+          <a href="#"><span class="dot"></span>Clientes</a>
+          <a href="#"><span class="dot"></span>Configuración</a>
+        </div>
+      </aside>
+
+      <main class="content">
+        <section class="panel hero" aria-label="Resumen del día">
+          <div>
+            <h2>Hoy conviene resolver primero los pedidos pendientes</h2>
+            <p>Esta vista prioriza tareas, no reportes. Lo urgente aparece arriba y cada fila tiene una acción directa para avanzar sin cambiar de pantalla.</p>
+          </div>
+          <div class="hero-stats">
+            <div class="hstat"><div class="n">$ 284.500</div><div class="l">Vendido hoy</div></div>
+            <div class="hstat"><div class="n">5</div><div class="l">Por resolver</div></div>
+            <div class="hstat"><div class="n">3</div><div class="l">Reparaciones</div></div>
+          </div>
+        </section>
+
+        <section class="panel board" aria-label="Cola de trabajo">
+          <div class="board-head">
+            <h3>Cola de trabajo</h3>
+            <div class="tabs" aria-label="Filtros de cola">
+              <button class="tab active" type="button">Urgente <span>3</span></button>
+              <button class="tab" type="button">Pedidos <span>5</span></button>
+              <button class="tab" type="button">Reparaciones <span>3</span></button>
+              <button class="tab" type="button">Stock <span>4</span></button>
+            </div>
+          </div>
+          <ul class="queue">
+            <li class="queue-row">
+              <div><span class="id">#1048</span><span class="time">Hace 12 min</span></div>
+              <div class="who"><strong>María González</strong><span>Retiro en local · 2 productos</span></div>
+              <div class="status s-pending"><i></i>Pago a confirmar</div>
+              <div class="money">$ 45.200</div>
+              <div class="row-actions"><button class="mini" type="button">Ver</button><button class="mini go" type="button">Confirmar</button></div>
+            </li>
+            <li class="queue-row">
+              <div><span class="id">#1047</span><span class="time">Hace 35 min</span></div>
+              <div class="who"><strong>Lucas Fernández</strong><span>Envío a domicilio · 1 producto</span></div>
+              <div class="status s-ready"><i></i>Listo para enviar</div>
+              <div class="money">$ 128.000</div>
+              <div class="row-actions"><button class="mini" type="button">Ver</button><button class="mini go" type="button">Despachar</button></div>
+            </li>
+            <li class="queue-row">
+              <div><span class="id">#88</span><span class="time">Hace 1 h</span></div>
+              <div class="who"><strong>Ana Torres</strong><span>Notebook Lenovo · Reparación</span></div>
+              <div class="status s-ready"><i></i>Lista para avisar</div>
+              <div class="money">$ 35.000</div>
+              <div class="row-actions"><button class="mini" type="button">Ver</button><button class="mini go" type="button">Avisar</button></div>
+            </li>
+            <li class="queue-row">
+              <div><span class="id">#1046</span><span class="time">Hoy 10:15</span></div>
+              <div class="who"><strong>Carla Pérez</strong><span>Transferencia · 3 productos</span></div>
+              <div class="status s-pay"><i></i>Revisar comprobante</div>
+              <div class="money">$ 32.800</div>
+              <div class="row-actions"><button class="mini" type="button">Ver</button><button class="mini go" type="button">Aprobar</button></div>
+            </li>
+            <li class="queue-row">
+              <div><span class="id">#1045</span><span class="time">Ayer</span></div>
+              <div class="who"><strong>Diego Romero</strong><span>Retiro en local · 1 producto</span></div>
+              <div class="status s-pending"><i></i>En preparación</div>
+              <div class="money">$ 18.500</div>
+              <div class="row-actions"><button class="mini" type="button">Ver</button><button class="mini go" type="button">Marcar listo</button></div>
+            </li>
+          </ul>
+        </section>
+
+        <p class="note"><strong>Idea de esta propuesta:</strong> el admin arranca por "qué hacer ahora". Mezcla pedidos y reparaciones en una sola cola priorizada, con menos navegación y acciones cortas (confirmar, despachar, avisar).</p>
+      </main>
+
+      <aside class="aside" aria-label="Acciones y avisos">
+        <section class="panel block">
+          <h3>Acciones rápidas</h3>
+          <p class="lead">Lo más frecuente, siempre a mano.</p>
+          <button class="action-card" type="button">
+            <div class="ic green">+</div>
+            <div><strong>Cargar producto</strong><span>Con código de barras, precio y stock.</span></div>
+          </button>
+          <button class="action-card" type="button">
+            <div class="ic amber">$</div>
+            <div><strong>Registrar cobro</strong><span>Una entrada rápida en caja.</span></div>
+          </button>
+          <button class="action-card" type="button">
+            <div class="ic blue">F</div>
+            <div><strong>Emitir factura</strong><span>Saltar directo a facturación.</span></div>
+          </button>
+        </section>
+
+        <section class="panel block">
+          <h3>Avisos</h3>
+          <p class="lead">Cosas que no conviene pasar por alto.</p>
+          <div class="alert">
+            <span class="mark red" aria-hidden="true"></span>
+            <div><strong>SSD Kingston 480GB sin stock</strong><span>Quedan 2 unidades. Conviene reponer.</span></div>
+          </div>
+          <div class="alert">
+            <span class="mark amber" aria-hidden="true"></span>
+            <div><strong>2 transferencias por revisar</strong><span>Hay pagos recibidos sin confirmar.</span></div>
+          </div>
+          <div class="alert">
+            <span class="mark amber" aria-hidden="true"></span>
+            <div><strong>Cotización del dólar desactualizada</strong><span>La última actualización fue hace 3 días.</span></div>
+          </div>
+        </section>
+      </aside>
+    </div>
+  </div>
+</body>
+</html>

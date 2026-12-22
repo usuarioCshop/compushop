@@ -1,4 +1,4 @@
-import { Routes, Route, Navigate } from 'react-router-dom';
+import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { Box, Flex, Spinner, Center } from '@chakra-ui/react';
 import { lazy, Suspense } from 'react';
 import Navbar from './components/Navbar';
@@ -59,6 +59,10 @@ function PrivateBilling({ children }) {
 }
 
 export default function App() {
+  const { pathname } = useLocation();
+  const privatePaths = ['/admin', '/tecnico', '/facturacion'];
+  const hideFooter = privatePaths.some((path) => pathname === path || pathname.startsWith(`${path}/`));
+
   return (
     <Flex direction="column" minH="100vh">
       <Navbar />
@@ -114,7 +118,7 @@ export default function App() {
         />
       </Routes>
       </Box>
-      <Footer />
+      {!hideFooter && <Footer />}
     </Flex>
   );
 }

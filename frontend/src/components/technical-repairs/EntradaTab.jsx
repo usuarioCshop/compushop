@@ -36,6 +36,7 @@ import {
 import { FiImage, FiPlus, FiRefreshCw, FiSearch, FiUpload, FiUserPlus } from 'react-icons/fi';
 import api from '../../api/client';
 import {
+  downloadRepairReceipt,
   emptyForm,
   isEmail,
   statusLabel,
@@ -189,10 +190,12 @@ export default function EntradaTab({ onChanged, editRepair, onEditDone }) {
         assigned_to: form.assigned_to ? Number(form.assigned_to) : null,
       };
 
+      let createdId = null;
       if (editingId) {
         await api.put(`/technical-repairs/${editingId}`, payload);
       } else {
-        await api.post('/technical-repairs', payload);
+        const { data } = await api.post('/technical-repairs', payload);
+        createdId = data?.repair?.id;
       }
 
       toast({
@@ -201,6 +204,21 @@ export default function EntradaTab({ onChanged, editRepair, onEditDone }) {
         duration: 3000,
         isClosable: true,
       });
+
+      if (!wasEditing) {
+        try {
+          if (!createdId) throw new Error('La respuesta no incluyó el id de la boleta');
+          await downloadRepairReceipt(createdId, 'intake');
+        } catch (receiptError) {
+          toast({
+            title: 'No se pudo descargar el comprobante de entrada',
+            description: 'La boleta se creó igual. Podés descargarlo desde el historial.',
+            status: 'warning',
+            duration: 4000,
+            isClosable: true,
+          });
+        }
+      }
 
       resetForm();
       loadNextTicket();

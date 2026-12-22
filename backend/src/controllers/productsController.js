@@ -544,6 +544,22 @@ async function importProducts(req, res) {
     const report = { creados: 0, actualizados: 0, errores: [] };
     const categories = await db.prepare('SELECT id, name FROM categories').all();
 
+    // Todas las busquedas por slug/codigo de barras de la planilla se resuelven
+    // con una sola consulta; el resto se hace en memoria.
+    const planSlugs = rows.map((r) => String(getCell(r, 'slug') ?? '').trim()).filter(Boolean);
+    const planBarcodes = rows.map((r) => normalizeBarcode(getCellAny(r, CAMPOS_EXPORT.barcode))).filter(Boolean);
+    const productRows = planSlugs.length || planBarcodes.length
+      ? await db.prepare('SELECT * FROM products WHERE slug = ANY($1::text[]) OR barcode = ANY($2::text[])').all(planSlugs, planBarcodes)
+      : [];
+    const productsBySlug = new Map();
+    const productsByBarcode = new Map();
+    const registerProduct = (p) => {
+      if (!p) return;
+      if (p.slug) productsBySlug.set(p.slug, p);
+      if (p.barcode) productsByBarcode.set(p.barcode, p);
+    };
+    productRows.forEach(registerProduct);
+
     const findCategoryById = (id) => {
       if (id === undefined || id === null || id === '') return undefined;
       const nid = Number(id);
@@ -584,7 +600,7 @@ async function importProducts(req, res) {
             continue;
           }
 
-          let product = await tx.prepare('SELECT * FROM products WHERE slug = $1').get(slugKey);
+          let product = productsBySlug.get(slugKey) || null;
 
           const estado = getCell(row, 'estado') !== undefined ? String(getCell(row, 'estado')).trim().toLowerCase() : '';
           const isActualizar = estado === 'actualizado';
@@ -619,7 +635,7 @@ async function importProducts(req, res) {
               slug = slugKey;
             }
             // asegurar unicidad por si acaso
-            const conflict = await tx.prepare('SELECT id FROM products WHERE slug = $1').get(slug);
+            const conflict = productsBySlug.get(slug);
             if (conflict) {
               report.errores.push({ fila, motivo: `Slug '${slug}' ya existe en otro producto` });
               continue;
@@ -634,7 +650,7 @@ async function importProducts(req, res) {
             const activeVal = is_active === undefined ? true : is_active;
             const extra = leerCamposExport(row);
             if (extra.barcode) {
-              const barcodeConflict = await tx.prepare('SELECT id FROM products WHERE barcode = $1').get(extra.barcode);
+              const barcodeConflict = productsByBarcode.get(extra.barcode);
               if (barcodeConflict) {
                 report.errores.push({ fila, motivo: `Código de barras '${extra.barcode}' ya existe en otro producto` });
                 continue;
@@ -665,6 +681,7 @@ async function importProducts(req, res) {
               extra.supplier_code !== undefined ? extra.supplier_code : null,
               extra.barcode
             );
+            registerProduct(inserted.rows[0]);
             report.creados++;
             continue;
           }
@@ -678,6 +695,8 @@ async function importProducts(req, res) {
           const updates = [];
           const params = [];
           const add = (field, val) => { params.push(val); updates.push(`${field} = $${params.length}`); };
+          let nextSlug = product.slug;
+          let nextBarcode = product.barcode;
 
           const nameUp = getCell(row, 'name');
           if (nameUp !== undefined && String(nameUp).trim() !== '') {
@@ -685,20 +704,22 @@ async function importProducts(req, res) {
             add('name', newName);
             // si cambia nombre, mantener slug de planilla si viene, sino recalcular pero respetando unicidad
             if (slugKey) {
-              const conflict = await tx.prepare('SELECT id FROM products WHERE slug = $1 AND id != $2').get(slugKey, product.id);
-              if (conflict) {
+              const conflict = productsBySlug.get(slugKey);
+              if (conflict && Number(conflict.id) !== Number(product.id)) {
                 report.errores.push({ fila, motivo: `Slug '${slugKey}' ya pertenece a otro producto` });
                 continue;
               }
               add('slug', slugKey);
+              nextSlug = slugKey;
             }
           } else if (slugKey && slugKey !== product.slug) {
-            const conflict = await tx.prepare('SELECT id FROM products WHERE slug = $1 AND id != $2').get(slugKey, product.id);
-            if (conflict) {
+            const conflict = productsBySlug.get(slugKey);
+            if (conflict && Number(conflict.id) !== Number(product.id)) {
               report.errores.push({ fila, motivo: `Slug '${slugKey}' ya pertenece a otro producto` });
               continue;
             }
             add('slug', slugKey);
+            nextSlug = slugKey;
           }
 
           const descUp = getCell(row, 'description');
@@ -775,12 +796,13 @@ async function importProducts(req, res) {
           }
           if (extraUp.supplier_code !== undefined) add('supplier_code', extraUp.supplier_code);
           if (extraUp.barcode) {
-            const barcodeConflict = await tx.prepare('SELECT id FROM products WHERE barcode = $1 AND id != $2').get(extraUp.barcode, product.id);
-            if (barcodeConflict) {
+            const barcodeConflict = productsByBarcode.get(extraUp.barcode);
+            if (barcodeConflict && Number(barcodeConflict.id) !== Number(product.id)) {
               report.errores.push({ fila, motivo: `Código de barras '${extraUp.barcode}' ya existe en otro producto` });
               continue;
             }
             add('barcode', extraUp.barcode);
+            nextBarcode = extraUp.barcode;
           }
 
           if (updates.length === 0) {
@@ -790,6 +812,9 @@ async function importProducts(req, res) {
 
           params.push(product.id);
           await tx.prepare(`UPDATE products SET ${updates.join(', ')} WHERE id = $${params.length} RETURNING id`).run(...params);
+          if (nextSlug !== product.slug && productsBySlug.get(product.slug) === product) productsBySlug.delete(product.slug);
+          if (nextBarcode !== product.barcode && productsByBarcode.get(product.barcode) === product) productsByBarcode.delete(product.barcode);
+          registerProduct({ ...product, slug: nextSlug, barcode: nextBarcode });
           report.actualizados++;
         } catch (e) {
           report.errores.push({ fila, motivo: e.message || 'Error inesperado' });
@@ -806,8 +831,7 @@ async function importProducts(req, res) {
 
 async function updatePricesByCost(req, res) {
   try {
-    const { db } = require('../db/database');
-    const rows = await require('../db/database').prepare('SELECT key, value FROM settings').all();
+    const rows = await db.prepare('SELECT key, value FROM settings').all();
     const settings = {};
     rows.forEach(r => { settings[r.key] = r.value; });
 
@@ -818,40 +842,26 @@ async function updatePricesByCost(req, res) {
       return res.status(400).json({ error: 'Falta configurar la cotización del dólar' });
     }
 
-    const products = await require('../db/database').prepare(`
-      SELECT id, purchase_price, vat_rate, gasto_variable, flete, ganancia, ingreso_bruto
-      FROM products
+    // Un solo UPDATE para toda la tabla. FLOOR(x + 0.5) reproduce Math.round
+    // de JS (empate hacia +Infinito) sin redondear los factores intermedios.
+    const result = await db.prepare(`
+      UPDATE products
+      SET price = FLOOR((
+        (purchase_price * $1::numeric)
+        * (1 + COALESCE(vat_rate, 0) / 100)
+        * (1 + $2::numeric / 100)
+        * (1 + COALESCE(gasto_variable, 0) / 100)
+        + COALESCE(flete, 0) + COALESCE(ganancia, 0)
+      ) + 0.5)::int
       WHERE purchase_price IS NOT NULL AND purchase_price > 0
-    `).all();
+    `).run(usdRate, iibbPercent);
 
-    let actualizados = 0;
-
-    await require('../db/database').transaction(async (tx) => {
-      for (const p of products) {
-        const compraUsd = parseFloat(p.purchase_price) || 0;
-        if (compraUsd <= 0) continue;
-
-        let base = compraUsd * usdRate;
-
-        const vatRate = parseFloat(p.vat_rate) || 0;
-        const gastoVar = parseFloat(p.gasto_variable) || 0;
-
-        base = base * (1 + vatRate / 100);
-        base = base * (1 + iibbPercent / 100);
-        base = base * (1 + gastoVar / 100);
-
-        const flete = parseFloat(p.flete) || 0;
-        const ganancia = parseFloat(p.ganancia) || 0;
-
-        let precio = base + flete + ganancia;
-        precio = Math.round(precio);
-
-        await tx.prepare('UPDATE products SET price = $1 WHERE id = $2').run(precio, p.id);
-        actualizados++;
-      }
+    res.json({
+      message: 'Precios actualizados',
+      actualizados: result.changes || 0,
+      usdRate,
+      iibbPercent,
     });
-
-    res.json({ message: 'Precios actualizados', actualizados, usdRate, iibbPercent });
   } catch (error) {
     console.error(error);
     res.status(500).json({ error: 'Error al actualizar precios' });

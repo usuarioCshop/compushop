@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Badge, Box, Button, Card, CardBody, Divider, FormControl, FormLabel, Grid, GridItem,
+  Badge, Box, Button, Card, CardBody, Divider, Flex, FormControl, FormLabel,
   Heading, HStack, IconButton, Input, Modal, ModalBody, ModalCloseButton, ModalContent,
   ModalFooter, ModalHeader, ModalOverlay, Select, SimpleGrid, Spinner, Stat, StatLabel,
   StatNumber, Tab, TabList, TabPanel, TabPanels, Table, TableContainer, Tabs, Tbody, Td,
@@ -33,8 +33,40 @@ const defaultSummaryDatesForSession = (openSession) => {
   const prev = prevDayYmd();
   return { date_from: prev, date_to: prev };
 };
+const sortMovements = (list) => [...list].sort((a, b) => {
+  const da = new Date(a.movement_date || a.created_at || 0).getTime();
+  const db = new Date(b.movement_date || b.created_at || 0).getTime();
+  if (db !== da) return db - da;
+  const ca = new Date(a.created_at || 0).getTime();
+  const cb = new Date(b.created_at || 0).getTime();
+  if (cb !== ca) return cb - ca;
+  return (b.id || 0) - (a.id || 0);
+});
+const movementMatchesFilters = (m, f) => {
+  if (!m || !f) return true;
+  const ymd = String(m.movement_date || '').slice(0, 10);
+  if (f.date_from && ymd < f.date_from) return false;
+  if (f.date_to && ymd > f.date_to) return false;
+  if (f.movement_type && m.movement_type !== f.movement_type) return false;
+  if (f.status && m.status !== f.status) return false;
+  if (f.origin_type && m.origin_type !== f.origin_type) return false;
+  if (f.payment_method && m.payment_method !== f.payment_method) return false;
+  if (f.category_id && String(m.category_id) !== String(f.category_id)) return false;
+  if (f.search) {
+    const q = String(f.search).toLowerCase();
+    const hay = [m.description, m.reference, m.counterparty].filter(Boolean).join(' ').toLowerCase();
+    if (!hay.includes(q)) return false;
+  }
+  return true;
+};
 const fmtDate = (d) => {
   if (!d) return '-';
+  if (typeof d === 'string') {
+    // Las columnas date de Postgres llegan como "YYYY-MM-DDT00:00:00.000Z" (medianoche UTC).
+    // Tomar las partes literalmente evita que JS lo corra a la zona local y muestre el día anterior.
+    const ymd = d.match(/^(\d{4})-(\d{2})-(\d{2})(?:T00:00:00(?:\.000)?Z?)?$/);
+    if (ymd) return `${ymd[3]}/${ymd[2]}/${ymd[1]}`;
+  }
   const dt = new Date(d);
   if (Number.isNaN(dt.getTime())) return String(d).slice(0, 10);
   return dt.toLocaleDateString('es-AR');
@@ -145,46 +177,87 @@ export default function AdminCash() {
     }
   }, [toast]);
 
+  const applyBootstrap = useCallback((data) => {
+    setSummary(data.summary || null);
+    setByOrigin(data.by_origin || []);
+    setCashBalance(data.cash_balance || null);
+    setMovements(data.movements || []);
+    setPagination(data.pagination || { page: 1, pages: 1, total: 0 });
+    setCategories(data.categories || []);
+    setSessions(data.sessions || []);
+    setPendingIncomes(data.pendingIncomes || []);
+    const sessionData = data.session || {};
+    setCurrentSession(sessionData.open || sessionData.today || sessionData.session || null);
+    setCurrentCashState(sessionData.cash_state || null);
+  }, []);
+
+  // Las mutaciones devuelven el contexto ya recalculado; aca se aplica sin
+  // pedir /cash/bootstrap otra vez.
+  const patchFromMutation = useCallback((data, { action = 'upsert', id = null } = {}) => {
+    if (!data) return;
+    const adjustTotal = (delta) => {
+      if (!delta) return;
+      setPagination((prev) => {
+        const total = Math.max(0, (prev.total || 0) + delta);
+        return { ...prev, total, pages: Math.max(1, Math.ceil(total / (prev.limit || 20))) };
+      });
+    };
+    if (data.summary) setSummary(data.summary);
+    if (data.by_origin) setByOrigin(data.by_origin);
+    if (data.cash_balance !== undefined) setCashBalance(data.cash_balance);
+    if (data.cash_state !== undefined) setCurrentCashState(data.cash_state);
+
+    if (action === 'delete') {
+      if (movements.some((m) => m.id === id)) adjustTotal(-1);
+      setMovements((prev) => prev.filter((m) => m.id !== id));
+      setPendingIncomes((prev) => prev.filter((m) => m.id !== id));
+      return;
+    }
+    const moved = data.movement;
+    if (!moved) return;
+    if (moved.movement_type === 'ingreso' && moved.payment_method === 'transferencia') {
+      setPendingIncomes((prev) => sortMovements([...prev.filter((m) => m.id !== moved.id), moved]));
+    }
+    const idx = movements.findIndex((m) => m.id === moved.id);
+    const isVisible = movementMatchesFilters(moved, filters);
+    if (idx >= 0) {
+      const wasVisible = movementMatchesFilters(movements[idx], filters);
+      if (!isVisible) {
+        adjustTotal(-1);
+        setMovements((prev) => prev.filter((m) => m.id !== moved.id));
+      } else {
+        adjustTotal(wasVisible ? 0 : 1);
+        setMovements((prev) => sortMovements(prev.map((m) => (m.id === moved.id ? moved : m))));
+      }
+    } else if (isVisible && pagination.page === 1) {
+      adjustTotal(1);
+      setMovements((prev) => sortMovements([...prev, moved]));
+    }
+  }, [filters, movements, pagination.page]);
+
   const loadAll = useCallback(async (page = 1, filtersOverride = null) => {
     setLoading(true);
     try {
       const effectiveFilters = filtersOverride || filters;
       const params = { ...effectiveFilters, page, limit: 20 };
       Object.keys(params).forEach((k) => { if (params[k] === '' || params[k] == null) delete params[k]; });
-      const sumParams = {};
-      if (effectiveFilters.date_from) sumParams.date_from = effectiveFilters.date_from;
-      if (effectiveFilters.date_to) sumParams.date_to = effectiveFilters.date_to;
-      const [sumRes, movRes, catRes, sessRes, curRes] = await Promise.all([
-        api.get('/cash/summary', { params: sumParams }),
-        api.get('/cash/movements', { params }),
-        api.get('/cash/categories', { params: { include_inactive: 'true' } }),
-        api.get('/cash/sessions', { params: { limit: 20 } }),
-        api.get('/cash/session/current'),
-      ]);
-      setSummary(sumRes.data.summary || null);
-      setByOrigin(sumRes.data.by_origin || []);
-      setCashBalance(sumRes.data.cash_balance || null);
-      setMovements(movRes.data.movements || []);
-      setPagination(movRes.data.pagination || { page: 1, pages: 1, total: 0 });
-      setCategories(catRes.data.categories || []);
-      setSessions(sessRes.data.sessions || []);
-      setCurrentSession(curRes.data.open || curRes.data.today || curRes.data.session || null);
-      setCurrentCashState(curRes.data.cash_state || null);
-      return curRes.data;
+      const { data } = await api.get('/cash/bootstrap', { params });
+      applyBootstrap(data);
+      return data;
     } catch (err) {
       toast({ title: 'Error al cargar Caja', description: err.response?.data?.error || err.message, status: 'error' });
       return null;
     } finally {
       setLoading(false);
     }
-  }, [filters, toast]);
+  }, [filters, toast, applyBootstrap]);
 
   useEffect(() => {
     const init = async () => {
       try {
-        const curRes = await api.get('/cash/session/current');
-        const openSess = curRes.data.open || null;
-        const defaults = defaultSummaryDatesForSession(openSess);
+        const { data } = await api.get('/cash/bootstrap');
+        applyBootstrap(data);
+        const defaults = data.default_dates || defaultSummaryDatesForSession(data.session?.open);
         const initialFilters = {
           date_from: defaults.date_from,
           date_to: defaults.date_to,
@@ -197,12 +270,9 @@ export default function AdminCash() {
         };
         filtersInitializedRef.current = true;
         setFilters(initialFilters);
-        await loadAll(1, initialFilters);
-        await loadPendingIncomes();
       } catch (err) {
         toast({ title: 'Error al cargar Caja', description: err.response?.data?.error || err.message, status: 'error' });
         await loadAll(1);
-        await loadPendingIncomes();
       }
     };
     init();
@@ -245,16 +315,19 @@ export default function AdminCash() {
         reference: expenseForm.reference || null,
         counterparty: expenseForm.counterparty || null,
         notes: expenseForm.notes || null,
+        date_from: filters.date_from,
+        date_to: filters.date_to,
       };
+      let res;
       if (expenseForm.id) {
-        await api.put(`/cash/movements/${expenseForm.id}`, payload);
+        res = await api.put(`/cash/movements/${expenseForm.id}`, payload);
         toast({ title: 'Egreso actualizado', status: 'success' });
       } else {
-        await api.post('/cash/movements', { ...payload, movement_type: 'egreso' });
+        res = await api.post('/cash/movements', { ...payload, movement_type: 'egreso' });
         toast({ title: 'Egreso registrado', status: 'success' });
       }
       expenseDisc.onClose();
-      loadAll(pagination.page);
+      patchFromMutation(res.data);
     } catch (err) {
       toast({ title: err.response?.data?.error || 'Error al guardar egreso', status: 'error' });
     } finally { setSaving(false); }
@@ -265,7 +338,7 @@ export default function AdminCash() {
     if (!(Number(incomeForm.amount) > 0)) return toast({ title: 'Ingresá un monto válido', status: 'warning' });
     setSaving(true);
     try {
-      await api.post('/cash/movements', {
+      const { data } = await api.post('/cash/movements', {
         movement_type: 'ingreso',
         movement_date: incomeForm.movement_date,
         amount: Number(incomeForm.amount),
@@ -274,12 +347,13 @@ export default function AdminCash() {
         reference: incomeForm.reference || null,
         counterparty: incomeForm.counterparty || null,
         notes: incomeForm.notes || null,
+        date_from: filters.date_from,
+        date_to: filters.date_to,
       });
       toast({ title: 'Ingreso registrado', status: 'success' });
       incomeDisc.onClose();
       setIncomeForm({ movement_date: todayYmd(), amount: '', description: '', payment_method: 'efectivo', reference: '', counterparty: '', notes: '' });
-      loadAll(pagination.page);
-      loadPendingIncomes();
+      patchFromMutation(data);
     } catch (err) {
       toast({ title: err.response?.data?.error || 'Error al registrar ingreso', status: 'error' });
     } finally { setSaving(false); }
@@ -287,10 +361,12 @@ export default function AdminCash() {
 
   const confirmPending = async (id) => {
     try {
-      await api.post(`/cash/movements/${id}/confirm`);
+      const { data } = await api.post(`/cash/movements/${id}/confirm`, {
+        date_from: filters.date_from,
+        date_to: filters.date_to,
+      });
       toast({ title: 'Cobro confirmado', status: 'success' });
-      loadAll(pagination.page);
-      loadPendingIncomes();
+      patchFromMutation(data);
     } catch (err) {
       toast({ title: err.response?.data?.error || 'No se pudo confirmar', status: 'error' });
     }
@@ -300,11 +376,14 @@ export default function AdminCash() {
   const doVoid = async () => {
     if (!voidTarget) return;
     try {
-      await api.post(`/cash/movements/${voidTarget.id}/void`, { reason: voidReason || null });
+      const { data } = await api.post(`/cash/movements/${voidTarget.id}/void`, {
+        reason: voidReason || null,
+        date_from: filters.date_from,
+        date_to: filters.date_to,
+      });
       toast({ title: 'Movimiento anulado', status: 'success' });
       voidDisc.onClose(); setVoidTarget(null);
-      loadAll(pagination.page);
-      loadPendingIncomes();
+      patchFromMutation(data);
     } catch (err) {
       toast({ title: err.response?.data?.error || 'No se pudo anular', status: 'error' });
     }
@@ -314,12 +393,13 @@ export default function AdminCash() {
   const doDeleteMovement = async () => {
     if (!deleteTarget) return;
     try {
-      await api.delete(`/cash/movements/${deleteTarget.id}`);
+      const { data } = await api.delete(`/cash/movements/${deleteTarget.id}`, {
+        data: { date_from: filters.date_from, date_to: filters.date_to },
+      });
       toast({ title: 'Movimiento eliminado', status: 'success' });
       deleteDisc.onClose();
       setDeleteTarget(null);
-      loadAll(pagination.page);
-      loadPendingIncomes();
+      patchFromMutation(data, { action: 'delete', id: deleteTarget.id });
     } catch (err) {
       toast({ title: err.response?.data?.error || 'No se pudo eliminar', status: 'error' });
     }
@@ -339,7 +419,6 @@ export default function AdminCash() {
       const newFilters = { ...filters, date_from: openedDate, date_to: openedDate };
       setFilters(newFilters);
       await loadAll(1, newFilters);
-      loadPendingIncomes();
     } catch (err) {
       toast({ title: err.response?.data?.error || 'No se pudo abrir la sesión', status: 'error' });
     } finally { setSaving(false); }
@@ -363,7 +442,6 @@ export default function AdminCash() {
       const newFilters = { ...filters, date_from: prev, date_to: prev };
       setFilters(newFilters);
       await loadAll(1, newFilters);
-      loadPendingIncomes();
     } catch (err) {
       toast({ title: err.response?.data?.error || 'No se pudo cerrar la sesión', status: 'error' });
     } finally { setSaving(false); }
@@ -400,22 +478,28 @@ export default function AdminCash() {
     movementDetailDisc.onOpen();
   };
 
+  const panel = { bg: 'bg.surface', border: '1px solid', borderColor: 'border.subtle', borderRadius: '16px', boxShadow: '0 8px 24px rgba(16,32,51,0.04)' };
+  const muted = 'fg.muted';
   return (
     <Box>
-      <HStack justify="space-between" mb={6} flexWrap="wrap" gap={3}>
-        <HStack spacing={3} align="center" flexWrap="wrap">
-          <Heading size="lg" fontWeight="700" letterSpacing="-0.02em">Caja</Heading>
-          <Badge colorScheme={cajaAbierta ? 'green' : 'red'} fontSize="sm" px={2} py={1}>
-            {cajaAbierta ? 'Abierta' : 'Cerrada'}
-          </Badge>
-        </HStack>
-        <HStack flexWrap="wrap">
-          <Button leftIcon={<FiPlus />} variant="outline" onClick={() => incomeDisc.onOpen()} isDisabled={isStaleOpen}>Ingreso manual</Button>
-          <Button leftIcon={<FiPlus />} variant="outline" onClick={openSessionFromHeader} isDisabled={cajaAbierta}>Abrir sesión</Button>
-          <IconButton aria-label="Actualizar" icon={<FiRefreshCw />} onClick={() => { loadAll(pagination.page); loadPendingIncomes(); }} variant="outline" />
+      <Flex justify="space-between" align={{ base: 'flex-start', md: 'center' }} gap={4} mb={6} wrap="wrap">
+        <Box>
+          <HStack spacing={3} align="center" flexWrap="wrap">
+            <Heading size="lg" fontWeight="800" letterSpacing="-0.03em">Caja</Heading>
+            <Badge colorScheme={cajaAbierta ? 'green' : 'red'} borderRadius="full" px={3} py={1} fontSize="xs">
+              {cajaAbierta ? 'Abierta' : 'Cerrada'}
+            </Badge>
+            {isStaleOpen && <Badge colorScheme="orange" borderRadius="full" px={3} py={1} fontSize="xs">Sesión anterior</Badge>}
+          </HStack>
+          <Text mt={1} color={muted} fontSize="sm">Movimientos, cobros por transferencia y cierre diario.</Text>
+        </Box>
+        <HStack flexWrap="wrap" spacing={3}>
+          <Button leftIcon={<FiPlus />} variant="outline" bg="bg.surface" onClick={() => incomeDisc.onOpen()} isDisabled={isStaleOpen}>Ingreso manual</Button>
+          <Button leftIcon={<FiPlus />} variant="outline" bg="bg.surface" onClick={openSessionFromHeader} isDisabled={cajaAbierta}>Abrir sesión</Button>
+          <IconButton aria-label="Actualizar" icon={<FiRefreshCw />} onClick={() => loadAll(pagination.page)} variant="outline" bg="bg.surface" />
           <Button leftIcon={<FiPlus />} colorScheme="brand" onClick={() => openExpense(null)} isDisabled={isStaleOpen}>Nuevo egreso</Button>
         </HStack>
-      </HStack>
+      </Flex>
 
       {isStaleOpen && (
         <Card mb={4} borderColor="orange.300" borderWidth="1px">
@@ -423,7 +507,7 @@ export default function AdminCash() {
             <HStack justify="space-between" flexWrap="wrap" gap={3}>
               <Box>
                 <Text fontWeight="600" color="orange.600">Cierre pendiente de la sesión anterior</Text>
-                <Text fontSize="sm" color="fg.muted">
+                <Text fontSize="sm" color={muted}>
                   Hay una sesión abierta del día {fmtDate(currentSession.session_date)}. Debés cerrarla antes de realizar movimientos.
                 </Text>
               </Box>
@@ -433,61 +517,57 @@ export default function AdminCash() {
         </Card>
       )}
 
-      <Tabs colorScheme="brand" onChange={(index) => { if (index === 1) loadPendingIncomes(); }}>
-        <TabList overflowX="auto" flexWrap={{ base: 'nowrap', md: 'wrap' }}>
-          <Tab>Resumen</Tab>
-          <Tab>Ingresos por transferencia</Tab>
-          <Tab>Movimientos</Tab>
-          <Tab>Egresos</Tab>
-          <Tab>Cierre diario</Tab>
+      <Tabs colorScheme="brand" onChange={(index) => { if (index === 1) loadPendingIncomes(); }} variant="unstyled">
+        <TabList overflowX="auto" flexWrap={{ base: 'nowrap', md: 'wrap' }} gap={2} mb={4} pb={1}>
+          {['Resumen', 'Ingresos por transferencia', 'Movimientos', 'Egresos', 'Cierre diario'].map((label) => (
+            <Tab key={label} px={4} py={2} borderRadius="10px" fontSize="sm" fontWeight="600" color={muted} _selected={{ bg: 'bg.surface', color: 'brand.500', boxShadow: 'inset 0 0 0 1px var(--chakra-colors-border-subtle)' }} whiteSpace="nowrap">{label}</Tab>
+          ))}
         </TabList>
         <TabPanels>
           <TabPanel px={0}>
-            <Card mb={4}><CardBody>
+            <Box {...panel} mb={4} p={5}>
               <HStack spacing={3} flexWrap="wrap" align="end">
-                <FormControl maxW="180px"><FormLabel fontSize="sm">Desde</FormLabel><Input type="date" value={filters.date_from} onChange={(e) => setFilters({ ...filters, date_from: e.target.value })} /></FormControl>
-                <FormControl maxW="180px"><FormLabel fontSize="sm">Hasta</FormLabel><Input type="date" value={filters.date_to} onChange={(e) => setFilters({ ...filters, date_to: e.target.value })} /></FormControl>
-                <Button onClick={applyFilters}>Aplicar</Button>
+                <FormControl maxW="180px"><FormLabel fontSize="sm">Desde</FormLabel><Input type="date" value={filters.date_from} onChange={(e) => setFilters({ ...filters, date_from: e.target.value })} bg="bg.canvas" /></FormControl>
+                <FormControl maxW="180px"><FormLabel fontSize="sm">Hasta</FormLabel><Input type="date" value={filters.date_to} onChange={(e) => setFilters({ ...filters, date_to: e.target.value })} bg="bg.canvas" /></FormControl>
+                <Button onClick={applyFilters} colorScheme="brand" variant="outline">Aplicar</Button>
               </HStack>
-            </CardBody></Card>
+            </Box>
 
             {summary && (
               <SimpleGrid columns={{ base: 1, md: 2, lg: 4 }} spacing={4} mb={6}>
-                <Card bg={bg}><CardBody><Stat><StatLabel>Ingresos por transferencia (cobrados)</StatLabel><StatNumber color="green.500">{money(summary.ingresos_cobrados_transferencia)}</StatNumber></Stat></CardBody></Card>
-                <Card bg={bg}><CardBody><Stat><StatLabel>Transferencias pendientes</StatLabel><StatNumber color="orange.500">{money(summary.ingresos_pendientes_transferencia)}</StatNumber><Text fontSize="xs" color="fg.muted">Verif.: {money(summary.pendientes_verificacion_transferencia)}</Text></Stat></CardBody></Card>
-                <Card bg={bg}><CardBody><Stat><StatLabel>Egresos</StatLabel><StatNumber color="red.500">{money(summary.egresos_total)}</StatNumber></Stat></CardBody></Card>
-                <Card bg={bg}><CardBody><Stat><StatLabel>Saldo neto (cobrados - egresos)</StatLabel><StatNumber color="brand.600">{money(summary.saldo_neto)}</StatNumber></Stat></CardBody></Card>
-                <Card bg={bg} gridColumn={{ base: 'auto', lg: 'span 2' }} borderColor="brand.200" borderWidth="1px">
-                  <CardBody>
+                <Box {...panel} p={5}><Stat><StatLabel>Ingresos por transferencia (cobrados)</StatLabel><StatNumber color="green.500">{money(summary.ingresos_cobrados_transferencia)}</StatNumber></Stat></Box>
+                <Box {...panel} p={5}><Stat><StatLabel>Transferencias pendientes</StatLabel><StatNumber color="orange.500">{money(summary.ingresos_pendientes_transferencia)}</StatNumber><Text fontSize="xs" color={muted}>Verif.: {money(summary.pendientes_verificacion_transferencia)}</Text></Stat></Box>
+                <Box {...panel} p={5}><Stat><StatLabel>Egresos</StatLabel><StatNumber color="red.500">{money(summary.egresos_total)}</StatNumber></Stat></Box>
+                <Box {...panel} p={5}><Stat><StatLabel>Saldo neto (cobrados - egresos)</StatLabel><StatNumber color="brand.600">{money(summary.saldo_neto)}</StatNumber></Stat></Box>
+                <Box {...panel} p={5} gridColumn={{ base: 'auto', lg: 'span 2' }} borderColor="brand.200">
                     <HStack justify="space-between" align="flex-start" flexWrap="wrap" gap={3}>
                       {cashBalance ? (
                         <Stat>
                           <StatLabel>Saldo efectivo que debería haber (sesión {cashBalance.session_status === 'abierta' ? 'abierta' : 'del día'} {fmtDate(cashBalance.session_date)})</StatLabel>
                           <StatNumber color="teal.600">{money(cashBalance.expected_cash)}</StatNumber>
-                          <Text fontSize="xs" color="fg.muted" mt={1}>
+                          <Text fontSize="xs" color={muted} mt={1}>
                             Apertura {money(cashBalance.opening_balance)} + ingresos efectivo cobrados {money(cashBalance.ingresos_efectivo)} − egresos efectivo {money(cashBalance.egresos_efectivo)}
                           </Text>
                         </Stat>
                       ) : cajaAbierta ? (
                         <Box>
                           <Text fontWeight="600">Sesión de caja abierta</Text>
-                          <Text fontSize="sm" color="fg.muted">Fecha: {fmtDate(currentSession?.session_date)}</Text>
+                          <Text fontSize="sm" color={muted}>Fecha: {fmtDate(currentSession?.session_date)}</Text>
                         </Box>
                       ) : (
                         <Box>
                           <Text fontWeight="600">Saldo de caja actual</Text>
-                          <Text fontSize="sm" color="fg.muted">No hay una sesión de caja abierta.</Text>
+                          <Text fontSize="sm" color={muted}>No hay una sesión de caja abierta.</Text>
                         </Box>
                       )}
                       <Button colorScheme="orange" onClick={() => closeDisc.onOpen()} alignSelf="center" isDisabled={!cajaAbierta}>Cerrar caja</Button>
                     </HStack>
-                  </CardBody>
-                </Card>
+                </Box>
               </SimpleGrid>
             )}
             {summary && (
               <SimpleGrid columns={{ base: 1, md: 2 }} spacing={4}>
-                <Card><CardBody>
+                <Box {...panel} p={5}>
                   <Heading size="sm" mb={3}>Ingresos cobrados por medio</Heading>
                   <VStack align="stretch" spacing={2} fontSize="sm">
                     <HStack justify="space-between"><Text>Efectivo</Text><Text fontWeight="600">{money(summary.ingresos_cobrados_efectivo)}</Text></HStack>
@@ -496,27 +576,27 @@ export default function AdminCash() {
                     <Divider />
                     <HStack justify="space-between"><Text>Egresos en efectivo</Text><Text fontWeight="600">{money(summary.egresos_efectivo)}</Text></HStack>
                   </VStack>
-                </CardBody></Card>
-                <Card><CardBody>
+                </Box>
+                <Box {...panel} p={5}>
                   <Heading size="sm" mb={3}>Ingresos por origen (período)</Heading>
-                  {byOrigin.length === 0 ? <Text color="fg.muted" fontSize="sm">Sin ingresos en el período.</Text> : (
+                  {byOrigin.length === 0 ? <Text color={muted} fontSize="sm">Sin ingresos en el período.</Text> : (
                     <TableContainer><Table size="sm"><Thead><Tr><Th>Origen</Th><Th isNumeric>Cobrado</Th><Th isNumeric>Pendiente</Th></Tr></Thead><Tbody>
                       {byOrigin.map((r) => (
                         <Tr key={r.origin_type}><Td>{ORIGIN_LABEL[r.origin_type] || r.origin_type}</Td><Td isNumeric>{money(r.cobrado)}</Td><Td isNumeric>{money(r.pendiente)}</Td></Tr>
                       ))}
                     </Tbody></Table></TableContainer>
                   )}
-                </CardBody></Card>
+                </Box>
               </SimpleGrid>
             )}
           </TabPanel>
 
           <TabPanel px={0}>
-            <Card mb={4}><CardBody>
-              <HStack justify="space-between" flexWrap="wrap" gap={3} mb={4}>
+            <Box {...panel} mb={4} overflow="hidden">
+              <Flex px={5} py={4} borderBottom="1px solid" borderColor="border.subtle" justify="space-between" flexWrap="wrap" gap={3} align="center">
                 <Box>
-                  <Heading size="sm" mb={1}>Ingresos por transferencia</Heading>
-                  <Text fontSize="sm" color="fg.muted">Historial de pagos por transferencia, en cualquier estado. Podés confirmar los que estén pendientes.</Text>
+                  <Heading size="sm" fontSize="16px">Ingresos por transferencia</Heading>
+                  <Text fontSize="sm" color={muted} mt={1}>Historial de pagos por transferencia. Podés confirmar los pendientes.</Text>
                 </Box>
                 <HStack spacing={2} flexWrap="wrap">
                   {summary && (
@@ -525,22 +605,22 @@ export default function AdminCash() {
                       <Badge colorScheme="gray" px={2} py={1}>Total pendientes: {money(summary.ingresos_pendientes_transferencia)}</Badge>
                     </>
                   )}
-                  <IconButton aria-label="Actualizar ingresos pendientes" icon={<FiRefreshCw />} onClick={() => { loadPendingIncomes(); loadAll(pagination.page); }} variant="outline" />
+                  <IconButton aria-label="Actualizar ingresos pendientes" icon={<FiRefreshCw />} onClick={() => loadAll(pagination.page)} variant="outline" />
                 </HStack>
-              </HStack>
+              </Flex>
               {loadingPending ? <Center py={10}><Spinner /></Center> : pendingIncomes.length === 0 ? (
-                <Text color="fg.muted" py={6} textAlign="center">No hay ingresos por transferencia registrados.</Text>
+                <Text color={muted} py={10} textAlign="center">No hay ingresos por transferencia registrados.</Text>
               ) : (
                 <TableContainer>
-                  <Table size="sm" sx={{ 'th, td': { px: 2, py: 2 }, 'th:last-child, td:last-child': { pr: 1 } }}>
-                    <Thead><Tr><Th whiteSpace="nowrap">Fecha</Th><Th>Concepto</Th><Th whiteSpace="nowrap">Estado</Th><Th isNumeric whiteSpace="nowrap">Monto</Th><Th whiteSpace="nowrap">Acciones</Th></Tr></Thead>
+                  <Table size="sm" sx={{ 'th, td': { px: 4, py: 3 } }}>
+                    <Thead bg="blackAlpha.50" _dark={{ bg: 'whiteAlpha.50' }}><Tr><Th whiteSpace="nowrap">Fecha</Th><Th>Concepto</Th><Th whiteSpace="nowrap">Estado</Th><Th isNumeric whiteSpace="nowrap">Monto</Th><Th whiteSpace="nowrap">Acciones</Th></Tr></Thead>
                     <Tbody>
                       {pendingIncomes.map((m) => (
                         <Tr key={m.id}>
                           <Td whiteSpace="nowrap">{fmtDate(m.movement_date)}</Td>
                           <Td>
                             <Text fontWeight="500" noOfLines={2}>{m.description}</Text>
-                            <Text fontSize="xs" color="fg.muted" noOfLines={1}>{[m.reference, m.counterparty, m.category_name].filter(Boolean).join(' · ')}</Text>
+                            <Text fontSize="xs" color={muted} noOfLines={1}>{[m.reference, m.counterparty, m.category_name].filter(Boolean).join(' · ')}</Text>
                           </Td>
                           <Td whiteSpace="nowrap"><Badge colorScheme={STATUS_COLOR[m.status] || 'gray'}>{STATUS_LABEL[m.status] || m.status}</Badge></Td>
                           <Td isNumeric whiteSpace="nowrap" fontWeight="600" color="green.600">+{money(m.amount)}</Td>
@@ -562,32 +642,36 @@ export default function AdminCash() {
                   </Table>
                 </TableContainer>
               )}
-            </CardBody></Card>
+            </Box>
           </TabPanel>
 
           <TabPanel px={0}>
-            <Card mb={4}><CardBody>
+            <Box {...panel} mb={4} p={5}>
               <SimpleGrid columns={{ base: 1, md: 3, lg: 6 }} spacing={3}>
-                <FormControl><FormLabel fontSize="sm">Desde</FormLabel><Input type="date" value={filters.date_from} onChange={(e) => setFilters({ ...filters, date_from: e.target.value })} /></FormControl>
-                <FormControl><FormLabel fontSize="sm">Hasta</FormLabel><Input type="date" value={filters.date_to} onChange={(e) => setFilters({ ...filters, date_to: e.target.value })} /></FormControl>
-                <FormControl><FormLabel fontSize="sm">Tipo</FormLabel><Select placeholder="Todos" value={filters.movement_type} onChange={(e) => setFilters({ ...filters, movement_type: e.target.value })}><option value="ingreso">Ingreso</option><option value="egreso">Egreso</option></Select></FormControl>
-                <FormControl><FormLabel fontSize="sm">Estado</FormLabel><Select placeholder="Todos" value={filters.status} onChange={(e) => setFilters({ ...filters, status: e.target.value })}><option value="cobrado">Cobrado</option><option value="pendiente_verificacion">Pendiente verificación</option><option value="pendiente_cobro">Pendiente cobro</option><option value="registrado">Registrado</option><option value="anulado">Anulado</option></Select></FormControl>
-                <FormControl><FormLabel fontSize="sm">Origen</FormLabel><Select placeholder="Todos" value={filters.origin_type} onChange={(e) => setFilters({ ...filters, origin_type: e.target.value })}><option value="factura">Factura</option><option value="pedido">Pedido</option><option value="reparacion">Reparación</option><option value="otro">Otro</option><option value="egreso_manual">Egreso manual</option></Select></FormControl>
-                <FormControl><FormLabel fontSize="sm">Medio</FormLabel><Select placeholder="Todos" value={filters.payment_method} onChange={(e) => setFilters({ ...filters, payment_method: e.target.value })}><option value="efectivo">Efectivo</option><option value="transferencia">Transferencia</option><option value="cuenta_corriente">Cuenta corriente</option><option value="otro">Otro</option></Select></FormControl>
+                <FormControl><FormLabel fontSize="sm">Desde</FormLabel><Input type="date" value={filters.date_from} onChange={(e) => setFilters({ ...filters, date_from: e.target.value })} bg="bg.canvas" /></FormControl>
+                <FormControl><FormLabel fontSize="sm">Hasta</FormLabel><Input type="date" value={filters.date_to} onChange={(e) => setFilters({ ...filters, date_to: e.target.value })} bg="bg.canvas" /></FormControl>
+                <FormControl><FormLabel fontSize="sm">Tipo</FormLabel><Select placeholder="Todos" value={filters.movement_type} onChange={(e) => setFilters({ ...filters, movement_type: e.target.value })} bg="bg.canvas"><option value="ingreso">Ingreso</option><option value="egreso">Egreso</option></Select></FormControl>
+                <FormControl><FormLabel fontSize="sm">Estado</FormLabel><Select placeholder="Todos" value={filters.status} onChange={(e) => setFilters({ ...filters, status: e.target.value })} bg="bg.canvas"><option value="cobrado">Cobrado</option><option value="pendiente_verificacion">Pendiente verificación</option><option value="pendiente_cobro">Pendiente cobro</option><option value="registrado">Registrado</option><option value="anulado">Anulado</option></Select></FormControl>
+                <FormControl><FormLabel fontSize="sm">Origen</FormLabel><Select placeholder="Todos" value={filters.origin_type} onChange={(e) => setFilters({ ...filters, origin_type: e.target.value })} bg="bg.canvas"><option value="factura">Factura</option><option value="pedido">Pedido</option><option value="reparacion">Reparación</option><option value="otro">Otro</option><option value="egreso_manual">Egreso manual</option></Select></FormControl>
+                <FormControl><FormLabel fontSize="sm">Medio</FormLabel><Select placeholder="Todos" value={filters.payment_method} onChange={(e) => setFilters({ ...filters, payment_method: e.target.value })} bg="bg.canvas"><option value="efectivo">Efectivo</option><option value="transferencia">Transferencia</option><option value="cuenta_corriente">Cuenta corriente</option><option value="otro">Otro</option></Select></FormControl>
               </SimpleGrid>
               <HStack mt={3} flexWrap="wrap">
-                <Input placeholder="Buscar concepto, referencia o contraparte" value={filters.search} onChange={(e) => setFilters({ ...filters, search: e.target.value })} maxW="360px" />
-                <Button onClick={applyFilters}>Filtrar</Button>
+                <Input placeholder="Buscar concepto, referencia o contraparte" value={filters.search} onChange={(e) => setFilters({ ...filters, search: e.target.value })} maxW="360px" bg="bg.canvas" />
+                <Button onClick={applyFilters} variant="outline">Filtrar</Button>
               </HStack>
-            </CardBody></Card>
+            </Box>
 
-            <Card><CardBody>
+            <Box {...panel} overflow="hidden">
+              <Flex px={5} py={4} borderBottom="1px solid" borderColor="border.subtle" justify="space-between" gap={4} wrap="wrap">
+                <Box><Heading size="sm" fontSize="16px">Movimientos</Heading><Text mt={1} fontSize="13px" color={muted}>Todos los ingresos y egresos del período.</Text></Box>
+                <Text fontSize="sm" color={muted}>{pagination.total} movimiento{pagination.total === 1 ? '' : 's'}</Text>
+              </Flex>
               {loading ? <Center py={10}><Spinner /></Center> : movements.length === 0 ? (
-                <Text color="fg.muted" py={6} textAlign="center">No hay movimientos para los filtros seleccionados.</Text>
+                <Text color={muted} py={10} textAlign="center">No hay movimientos para los filtros seleccionados.</Text>
               ) : (
                 <TableContainer>
                   <Table size="sm">
-                    <Thead><Tr><Th>Fecha</Th><Th>Tipo</Th><Th>Concepto</Th><Th>Origen</Th><Th>Medio</Th><Th>Estado</Th><Th isNumeric>Monto</Th><Th>Acciones</Th></Tr></Thead>
+                    <Thead bg="blackAlpha.50" _dark={{ bg: 'whiteAlpha.50' }}><Tr><Th>Fecha</Th><Th>Tipo</Th><Th>Concepto</Th><Th>Origen</Th><Th>Medio</Th><Th>Estado</Th><Th isNumeric>Monto</Th><Th>Acciones</Th></Tr></Thead>
                     <Tbody>
                       {movements.map((m) => (
                         <Tr key={m.id} opacity={m.status === 'anulado' ? 0.6 : 1}>
@@ -595,7 +679,7 @@ export default function AdminCash() {
                           <Td><Badge colorScheme={m.movement_type === 'ingreso' ? 'green' : 'red'}>{m.movement_type === 'ingreso' ? 'Ingreso' : 'Egreso'}</Badge></Td>
                           <Td>
                             <Text fontWeight="500">{m.description}</Text>
-                            <Text fontSize="xs" color="fg.muted">{[m.reference, m.counterparty, m.category_name].filter(Boolean).join(' · ')}</Text>
+                            <Text fontSize="xs" color={muted}>{[m.reference, m.counterparty, m.category_name].filter(Boolean).join(' · ')}</Text>
                           </Td>
                           <Td>{ORIGIN_LABEL[m.origin_type] || m.origin_type}{m.origin_id ? ` #${m.origin_id}` : ''}</Td>
                           <Td>{PM_LABEL[m.payment_method] || m.payment_method}</Td>
@@ -627,21 +711,21 @@ export default function AdminCash() {
                 </TableContainer>
               )}
               {pagination.pages > 1 && (
-                <HStack mt={4} justify="center">
+                <HStack p={4} justify="center" borderTop="1px solid" borderColor="border.subtle">
                   <Button size="sm" isDisabled={pagination.page <= 1} onClick={() => loadAll(pagination.page - 1)}>Anterior</Button>
-                  <Text fontSize="sm">Página {pagination.page} de {pagination.pages} ({pagination.total})</Text>
+                  <Text fontSize="sm" color={muted}>Página {pagination.page} de {pagination.pages} ({pagination.total})</Text>
                   <Button size="sm" isDisabled={pagination.page >= pagination.pages} onClick={() => loadAll(pagination.page + 1)}>Siguiente</Button>
                 </HStack>
               )}
-            </CardBody></Card>
+            </Box>
           </TabPanel>
 
           <TabPanel px={0}>
             <HStack mb={4} justify="space-between" flexWrap="wrap" gap={2}>
-              <Text color="fg.muted" fontSize="sm">Egresos manuales: podés registrar, editar, anular o eliminar. Las categorías se pueden crear desde el formulario.</Text>
+              <Text color={muted} fontSize="sm">Egresos manuales: podés registrar, editar, anular o eliminar. Las categorías se pueden crear desde el formulario.</Text>
               <Button leftIcon={<FiPlus />} colorScheme="brand" size="sm" onClick={() => openExpense(null)} isDisabled={isStaleOpen}>Registrar egreso</Button>
             </HStack>
-            <Card><CardBody>
+            <Box {...panel} p={5}>
               <Heading size="sm" mb={3}>Categorías de egreso</Heading>
               <HStack mb={4} flexWrap="wrap">
                 <Button size="sm" variant="outline" leftIcon={<FiPlus />} onClick={() => categoryDisc.onOpen()}>Nueva categoría</Button>
@@ -652,22 +736,22 @@ export default function AdminCash() {
                 ))}
               </HStack>
               <Divider mb={4} />
-              <Text fontSize="sm" color="fg.muted">Usá la pestaña “Movimientos” filtrando por tipo “Egreso” para ver y gestionar egresos (editar/anular/eliminar) con todos los filtros.</Text>
-            </CardBody></Card>
+              <Text fontSize="sm" color={muted}>Usá la pestaña “Movimientos” filtrando por tipo “Egreso” para ver y gestionar egresos (editar/anular/eliminar) con todos los filtros.</Text>
+            </Box>
           </TabPanel>
 
           <TabPanel px={0}>
-            <Card w="full"><CardBody>
-              <Heading size="sm" mb={4}>Histórico de cierres</Heading>
+            <Box {...panel} overflow="hidden">
+              <Box px={5} py={4} borderBottom="1px solid" borderColor="border.subtle"><Heading size="sm" fontSize="16px">Histórico de cierres</Heading><Text mt={1} fontSize="13px" color={muted}>Sesiones cerradas y su arqueo.</Text></Box>
               {(() => {
                 const closedSessions = sessions.filter((s) => s.status === 'cerrada');
                 if (closedSessions.length === 0) {
-                  return <Text color="fg.muted">No hay cierres registrados.</Text>;
+                  return <Text color={muted} p={6}>No hay cierres registrados.</Text>;
                 }
                 return (
                   <TableContainer>
                     <Table size="sm">
-                      <Thead><Tr><Th>Fecha</Th><Th isNumeric>Apertura</Th><Th isNumeric>Esperado</Th><Th isNumeric>Contado</Th><Th isNumeric>Diferencia</Th><Th>Cerrada</Th><Th>Detalle</Th></Tr></Thead>
+                      <Thead bg="blackAlpha.50" _dark={{ bg: 'whiteAlpha.50' }}><Tr><Th>Fecha</Th><Th isNumeric>Apertura</Th><Th isNumeric>Esperado</Th><Th isNumeric>Contado</Th><Th isNumeric>Diferencia</Th><Th>Cerrada</Th><Th>Detalle</Th></Tr></Thead>
                       <Tbody>
                         {closedSessions.map((s) => (
                           <Tr key={s.id}>
@@ -685,7 +769,7 @@ export default function AdminCash() {
                   </TableContainer>
                 );
               })()}
-            </CardBody></Card>
+            </Box>
           </TabPanel>
         </TabPanels>
       </Tabs>
@@ -711,11 +795,11 @@ export default function AdminCash() {
           <ModalHeader>Cerrar sesión de caja</ModalHeader><ModalCloseButton />
           <ModalBody>
             <VStack spacing={3} align="stretch">
-              <Text fontSize="sm" color="fg.muted">Ingresá el efectivo contado (arqueo). El sistema calculará el efectivo esperado y la diferencia.</Text>
+              <Text fontSize="sm" color={muted}>Ingresá el efectivo contado (arqueo). El sistema calculará el efectivo esperado y la diferencia.</Text>
               {currentCashState && (
-                <Box p={3} borderWidth="1px" borderRadius="md" bg="bg.subtle">
+                <Box p={3} borderWidth="1px" borderRadius="md" borderColor="border.subtle" bg="bg.canvas">
                   <HStack justify="space-between"><Text fontSize="sm">Efectivo esperado (saldo que debería haber)</Text><Text fontWeight="700" color="teal.600">{money(currentCashState.expected_cash)}</Text></HStack>
-                  <Text fontSize="xs" color="fg.muted" mt={1}>Apertura {money(currentCashState.opening_balance)} + ingresos efectivo {money(currentCashState.ingresos_efectivo)} − egresos efectivo {money(currentCashState.egresos_efectivo)}</Text>
+                  <Text fontSize="xs" color={muted} mt={1}>Apertura {money(currentCashState.opening_balance)} + ingresos efectivo {money(currentCashState.ingresos_efectivo)} − egresos efectivo {money(currentCashState.egresos_efectivo)}</Text>
                   {closeForm.counted_cash !== '' && Number.isFinite(Number(closeForm.counted_cash)) && (
                     <HStack justify="space-between" mt={2}>
                       <Text fontSize="sm">Diferencia estimada</Text>
@@ -856,7 +940,7 @@ export default function AdminCash() {
                   {s.notes && (<><Divider /><Text fontSize="sm"><strong>Notas:</strong> {s.notes}</Text></>)}
                 </VStack>
               );
-            })() : <Text color="fg.muted">Sin datos.</Text>}
+            })() : <Text color={muted}>Sin datos.</Text>}
           </ModalBody>
           <ModalFooter><Button onClick={() => { sessionDetailDisc.onClose(); setSessionDetailTarget(null); }}>Cerrar</Button></ModalFooter>
         </ModalContent>
@@ -890,13 +974,13 @@ export default function AdminCash() {
                 <VStack align="stretch" spacing={2}>
                   {rows.map(([label, value]) => (
                     <HStack key={label} justify="space-between" align="start">
-                      <Text fontSize="sm" color="fg.muted">{label}</Text>
+                      <Text fontSize="sm" color={muted}>{label}</Text>
                       <Text fontSize="sm" fontWeight="500" textAlign="right" maxW="70%">{value}</Text>
                     </HStack>
                   ))}
                 </VStack>
               );
-            })() : <Text color="fg.muted">Sin datos.</Text>}
+            })() : <Text color={muted}>Sin datos.</Text>}
           </ModalBody>
           <ModalFooter><Button onClick={() => { movementDetailDisc.onClose(); setMovementDetailTarget(null); }}>Cerrar</Button></ModalFooter>
         </ModalContent>
@@ -908,7 +992,7 @@ export default function AdminCash() {
           <ModalHeader>Eliminar egreso manual</ModalHeader><ModalCloseButton />
           <ModalBody>
             <Text fontSize="sm">¿Eliminar este egreso manual? Esta acción no se puede deshacer.</Text>
-            {deleteTarget?.description && <Text fontSize="sm" color="fg.muted" mt={2}>{deleteTarget.description} — {money(deleteTarget.amount)}</Text>}
+            {deleteTarget?.description && <Text fontSize="sm" color={muted} mt={2}>{deleteTarget.description} — {money(deleteTarget.amount)}</Text>}
           </ModalBody>
           <ModalFooter>
             <Button variant="ghost" mr={3} onClick={() => { deleteDisc.onClose(); setDeleteTarget(null); }}>Cancelar</Button>

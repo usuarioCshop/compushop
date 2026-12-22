@@ -1,6 +1,7 @@
 const db = require('../db/database');
 const bcrypt = require('bcryptjs');
 const { syncRepairCashMovement, voidMovementByOrigin } = require('./cashController');
+const { getIssuerSnapshot, sendRepairReceiptPdf } = require('../utils/repairReceiptPdf');
 
 // Calcula el próximo número de boleta con formato AAAA-MM-####### (incremental por mes).
 async function computeNextTicketNumber(dbRunner = db) {
@@ -938,6 +939,30 @@ async function getOne(req, res) {
   }
 }
 
+async function sendReceipt(kind, req, res, fallbackMessage) {
+  try {
+    const repair = await fetchRepairWithParts(req.params.id);
+    if (!repair) {
+      return res.status(404).json({ error: 'Orden de reparación no encontrada' });
+    }
+    const issuer = await getIssuerSnapshot(db);
+    await sendRepairReceiptPdf(res, repair, kind, issuer);
+  } catch (error) {
+    if (!res.headersSent) sendError(res, error, fallbackMessage);
+    else console.error(error);
+  }
+}
+
+// GET /api/technical-repairs/:id/receipt/intake  (solo tecnico/admin)
+async function getIntakeReceipt(req, res) {
+  return sendReceipt('intake', req, res, 'Error al generar comprobante de entrada');
+}
+
+// GET /api/technical-repairs/:id/receipt/delivery  (solo tecnico/admin)
+async function getDeliveryReceipt(req, res) {
+  return sendReceipt('delivery', req, res, 'Error al generar comprobante de entrega');
+}
+
 // PUT /api/technical-repairs/:id  (solo tecnico/admin)
 async function update(req, res) {
   try {
@@ -970,6 +995,9 @@ async function update(req, res) {
       if (body.delivered_at !== undefined) {
         deliveredAt = body.delivered_at || null;
       } else if (newStatus === 'entregado' && existing.status !== 'entregado') {
+        deliveredAt = new Date().toISOString();
+      }
+      if (newStatus === 'entregado' && !deliveredAt) {
         deliveredAt = new Date().toISOString();
       }
 
@@ -1104,6 +1132,8 @@ module.exports = {
   exportCsv,
   create,
   getOne,
+  getIntakeReceipt,
+  getDeliveryReceipt,
   update,
   remove,
   getNextTicket,

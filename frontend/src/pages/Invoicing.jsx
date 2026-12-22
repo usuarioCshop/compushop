@@ -1,5 +1,5 @@
 import {
-  Badge, Box, Button, Card, CardBody, Center, Checkbox, Container, Divider, FormControl, FormLabel,
+  Badge, Box, Button, Card, CardBody, Center, Checkbox, Container, Divider, Flex, FormControl, FormLabel,
   Grid, GridItem, Heading, HStack, IconButton, Input, Modal, ModalBody, ModalCloseButton,
   ModalContent, ModalFooter, ModalHeader, ModalOverlay, Select, SimpleGrid, Spinner, Table,
   TableContainer, Tbody, Td, Text, Textarea, Th, Thead, Tr, VStack, useDisclosure, useToast,
@@ -9,7 +9,7 @@ import { useSearchParams } from 'react-router-dom';
 import { FiDownload, FiEdit2, FiEye, FiFileText, FiPlus, FiRefreshCw, FiSearch, FiTrash2, FiXCircle, FiCheckCircle } from 'react-icons/fi';
 import api from '../api/client';
 import EmptyState from '../components/EmptyState';
-import AdminHorizontalNav from './admin/AdminHorizontalNav';
+import AdminShell from './admin/AdminShell';
 
 const STATUS_COLOR = { borrador: 'yellow', emitida: 'green', anulada: 'red' };
 const STATUS_LABEL = { borrador: 'Borrador', emitida: 'Emitida', anulada: 'Anulada' };
@@ -497,41 +497,68 @@ export default function Invoicing() {
   };
   const removeItem = (idx) => setItems((prev) => (prev.length === 1 ? [emptyItem()] : prev.filter((_, i) => i !== idx)));
 
+  const stats = {
+    total: invoices.length,
+    borrador: invoices.filter((i) => i.status === 'borrador').length,
+    emitida: invoices.filter((i) => i.status === 'emitida').length,
+  };
+
   return (
-    <Box overflowX="hidden">
-      <AdminHorizontalNav />
-      <Container maxW="7xl" py={8}>
-      <HStack justify="space-between" mb={6} flexWrap="wrap" gap={3}>
-        <VStack align="start" spacing={0}>
-          <Heading size="lg">Facturación</Heading>
-          <Text color="fg.muted">Comprobantes de venta (ARS)</Text>
-        </VStack>
-        <HStack>
-          <IconButton icon={<FiRefreshCw />} aria-label="Actualizar" onClick={loadInvoices} variant="outline" />
+    <AdminShell>
+      <Box>
+      <Flex justify="space-between" align={{ base: 'flex-start', md: 'center' }} gap={4} mb={6} wrap="wrap">
+        <Box>
+          <Heading size="lg" fontWeight="800" letterSpacing="-0.03em">Facturación</Heading>
+          <Text mt={1} color="fg.muted" fontSize="sm">Comprobantes de venta (ARS), emisión y seguimiento.</Text>
+        </Box>
+        <HStack spacing={3} wrap="wrap">
+          <IconButton icon={<FiRefreshCw />} aria-label="Actualizar" onClick={loadInvoices} variant="outline" bg="bg.surface" />
           <Button leftIcon={<FiPlus />} colorScheme="brand" onClick={openNew}>Nueva factura</Button>
         </HStack>
-      </HStack>
+      </Flex>
 
-      <Card mb={4}><CardBody>
+      <SimpleGrid columns={{ base: 1, sm: 3 }} spacing={4} mb={5}>
+        {[
+          { label: 'Comprobantes visibles', value: stats.total, note: 'Según filtro' },
+          { label: 'Borradores', value: stats.borrador, note: stats.borrador ? 'Pendientes' : 'Al día' },
+          { label: 'Emitidas', value: stats.emitida, note: 'Confirmadas' },
+        ].map((c) => (
+          <Box key={c.label} bg="bg.surface" border="1px solid" borderColor="border.subtle" borderRadius="16px" p={5} boxShadow="0 8px 24px rgba(16,32,51,0.04)">
+            <Flex justify="space-between" align="flex-start" gap={3}>
+              <Text fontSize="sm" color="fg.muted" fontWeight="600">{c.label}</Text>
+              <Badge colorScheme="blue" variant="subtle" borderRadius="full">{c.note}</Badge>
+            </Flex>
+            <Text mt={2} fontSize="30px" fontWeight="800" letterSpacing="-0.03em" lineHeight="1.1">{c.value}</Text>
+          </Box>
+        ))}
+      </SimpleGrid>
+
+      <Card mb={4} borderRadius="16px" border="1px solid" borderColor="border.subtle" boxShadow="0 8px 24px rgba(16,32,51,0.04)"><CardBody>
         <HStack spacing={3} flexWrap="wrap">
-          <Input placeholder="Buscar por Nº o cliente" value={filters.search} onChange={(e) => setFilters({ ...filters, search: e.target.value })} maxW="320px" />
-          <Select placeholder="Todos los estados" value={filters.status} onChange={(e) => setFilters({ ...filters, status: e.target.value })} maxW="220px">
+          <Input placeholder="Buscar por Nº o cliente" value={filters.search} onChange={(e) => setFilters({ ...filters, search: e.target.value })} maxW="320px" bg="bg.canvas" />
+          <Select placeholder="Todos los estados" value={filters.status} onChange={(e) => setFilters({ ...filters, status: e.target.value })} maxW="220px" bg="bg.canvas">
             <option value="borrador">Borrador</option>
             <option value="emitida">Emitida</option>
             <option value="anulada">Anulada</option>
           </Select>
-          <Button leftIcon={<FiSearch />} onClick={loadInvoices}>Filtrar</Button>
+          <Button leftIcon={<FiSearch />} onClick={loadInvoices} variant="outline">Filtrar</Button>
         </HStack>
       </CardBody></Card>
 
-      <Card>
-        <CardBody>
+      <Card borderRadius="16px" border="1px solid" borderColor="border.subtle" boxShadow="0 8px 24px rgba(16,32,51,0.04)" overflow="hidden">
+        <CardBody p={0}>
+          <Flex px={5} py={4} borderBottom="1px solid" borderColor="border.subtle" justify="space-between" gap={4} wrap="wrap">
+            <Box>
+              <Heading size="sm" fontSize="16px">Comprobantes</Heading>
+              <Text mt={1} fontSize="13px" color="fg.muted">Historial y emisión rápida.</Text>
+            </Box>
+          </Flex>
           {loading ? <Center py={10}><Spinner /></Center> : invoices.length === 0 ? (
-            <EmptyState icon={FiFileText} title="Sin facturas" description="Creá tu primera factura." />
+            <Box p={6}><EmptyState icon={FiFileText} title="Sin facturas" description="Creá tu primera factura." /></Box>
           ) : (
             <TableContainer>
               <Table size="sm">
-                <Thead><Tr>
+                <Thead bg="blackAlpha.50" _dark={{ bg: 'whiteAlpha.50' }}><Tr>
                   <Th>Nº</Th><Th>Fiscal</Th><Th>Fecha</Th><Th>Cliente</Th><Th>Estado</Th><Th>ARCA</Th><Th isNumeric>Total</Th><Th>Acciones</Th>
                 </Tr></Thead>
                 <Tbody>
@@ -962,7 +989,7 @@ export default function Invoicing() {
           </ModalFooter>
         </ModalContent>
       </Modal>
-    </Container>
-    </Box>
+      </Box>
+    </AdminShell>
   );
 }

@@ -509,19 +509,20 @@ async function updateCategory(req, res) {
   }
 }
 
-function buildMovementFilters(query) {
+function buildMovementFilters(query, startIndex = 1) {
   const conditions = ['1=1'];
   const params = [];
+  const idx = () => params.length - 1 + startIndex;
   const { movement_type, status, origin_type, payment_method, category_id, date_from, date_to, session_id, search } = query || {};
-  if (movement_type) { params.push(movement_type); conditions.push(`m.movement_type = $${params.length}`); }
-  if (status) { params.push(status); conditions.push(`m.status = $${params.length}`); }
-  if (origin_type) { params.push(origin_type); conditions.push(`m.origin_type = $${params.length}`); }
-  if (payment_method) { params.push(payment_method); conditions.push(`m.payment_method = $${params.length}`); }
-  if (category_id) { params.push(category_id); conditions.push(`m.category_id = $${params.length}`); }
-  if (session_id) { params.push(session_id); conditions.push(`m.cash_session_id = $${params.length}`); }
-  if (date_from) { params.push(date_from); conditions.push(`m.movement_date >= $${params.length}::date`); }
-  if (date_to) { params.push(date_to); conditions.push(`m.movement_date <= $${params.length}::date`); }
-  if (search) { params.push(`%${search}%`); conditions.push(`(m.description ILIKE $${params.length} OR COALESCE(m.reference,'') ILIKE $${params.length} OR COALESCE(m.counterparty,'') ILIKE $${params.length})`); }
+  if (movement_type) { params.push(movement_type); conditions.push(`m.movement_type = $${idx()}`); }
+  if (status) { params.push(status); conditions.push(`m.status = $${idx()}`); }
+  if (origin_type) { params.push(origin_type); conditions.push(`m.origin_type = $${idx()}`); }
+  if (payment_method) { params.push(payment_method); conditions.push(`m.payment_method = $${idx()}`); }
+  if (category_id) { params.push(category_id); conditions.push(`m.category_id = $${idx()}`); }
+  if (session_id) { params.push(session_id); conditions.push(`m.cash_session_id = $${idx()}`); }
+  if (date_from) { params.push(date_from); conditions.push(`m.movement_date >= $${idx()}::date`); }
+  if (date_to) { params.push(date_to); conditions.push(`m.movement_date <= $${idx()}::date`); }
+  if (search) { params.push(`%${search}%`); conditions.push(`(m.description ILIKE $${idx()} OR COALESCE(m.reference,'') ILIKE $${idx()} OR COALESCE(m.counterparty,'') ILIKE $${idx()})`); }
   return { where: conditions.join(' AND '), params };
 }
 
@@ -557,6 +558,106 @@ async function listMovements(req, res) {
   } catch (error) {
     sendError(res, error, 'Error al listar movimientos de caja');
   }
+}
+
+// Agregados usados tanto por getSummary como por el contexto de mutaciones.
+const SUMMARY_AGGREGATES = `
+  COALESCE(SUM(CASE WHEN m.movement_type='ingreso' AND m.status='cobrado' THEN m.amount ELSE 0 END),0) AS ingresos_cobrados,
+  COALESCE(SUM(CASE WHEN m.movement_type='ingreso' AND m.status IN ('pendiente_verificacion','pendiente_cobro') THEN m.amount ELSE 0 END),0) AS ingresos_pendientes,
+  COALESCE(SUM(CASE WHEN m.movement_type='ingreso' AND m.status='pendiente_verificacion' THEN m.amount ELSE 0 END),0) AS pendientes_verificacion,
+  COALESCE(SUM(CASE WHEN m.movement_type='ingreso' AND m.status='pendiente_cobro' THEN m.amount ELSE 0 END),0) AS pendientes_cobro,
+  COALESCE(SUM(CASE WHEN m.movement_type='egreso' AND m.status='registrado' THEN m.amount ELSE 0 END),0) AS egresos_total,
+  COALESCE(SUM(CASE WHEN m.movement_type='ingreso' AND m.status='cobrado' AND m.payment_method='efectivo' THEN m.amount ELSE 0 END),0) AS ingresos_cobrados_efectivo,
+  COALESCE(SUM(CASE WHEN m.movement_type='ingreso' AND m.status='cobrado' AND m.payment_method='transferencia' THEN m.amount ELSE 0 END),0) AS ingresos_cobrados_transferencia,
+  COALESCE(SUM(CASE WHEN m.movement_type='ingreso' AND m.status='cobrado' AND m.payment_method='cuenta_corriente' THEN m.amount ELSE 0 END),0) AS ingresos_cobrados_cuenta_corriente,
+  COALESCE(SUM(CASE WHEN m.movement_type='ingreso' AND m.status IN ('pendiente_verificacion','pendiente_cobro') AND m.payment_method='transferencia' THEN m.amount ELSE 0 END),0) AS ingresos_pendientes_transferencia,
+  COALESCE(SUM(CASE WHEN m.movement_type='ingreso' AND m.status='pendiente_verificacion' AND m.payment_method='transferencia' THEN m.amount ELSE 0 END),0) AS pendientes_verificacion_transferencia,
+  COALESCE(SUM(CASE WHEN m.movement_type='egreso' AND m.status='registrado' AND m.payment_method='efectivo' THEN m.amount ELSE 0 END),0) AS egresos_efectivo
+`;
+
+// El front parchea la vista con la respuesta de la mutacion, asi que aca se
+// devuelve la fila con los mismos joins de listMovements mas el resumen de la
+// ventana de fechas vigente. Dos SQL: contexto + estado de caja.
+async function buildMutationContext(movementId, dateFrom, dateTo) {
+  const params = [movementId || null];
+  const conditions = ["m.status <> 'anulado'"];
+  if (dateFrom) { params.push(dateFrom); conditions.push(`m.movement_date >= $${params.length}::date`); }
+  if (dateTo) { params.push(dateTo); conditions.push(`m.movement_date <= $${params.length}::date`); }
+  const where = conditions.join(' AND ');
+
+  const row = await db.prepare(`
+    WITH movement_data AS (
+      SELECT (
+        SELECT row_to_json(x) FROM (
+          SELECT m.*, c.name AS category_name,
+                 u.name AS created_by_name, ua.name AS accredited_by_name, uv.name AS voided_by_name
+          FROM cash_movements m
+          LEFT JOIN cash_categories c ON c.id = m.category_id
+          LEFT JOIN users u ON u.id = m.created_by
+          LEFT JOIN users ua ON ua.id = m.accredited_by
+          LEFT JOIN users uv ON uv.id = m.voided_by
+          WHERE m.id = $1
+        ) x
+      ) AS data
+    ),
+    summary_agg AS (
+      SELECT ${SUMMARY_AGGREGATES}
+      FROM cash_movements m
+      WHERE ${where}
+    ),
+    by_origin AS (
+      SELECT COALESCE(jsonb_agg(to_jsonb(x) ORDER BY x.origin_type), '[]'::jsonb) AS data
+      FROM (
+        SELECT m.origin_type,
+          COALESCE(SUM(CASE WHEN m.status='cobrado' THEN m.amount ELSE 0 END),0) AS cobrado,
+          COALESCE(SUM(CASE WHEN m.status IN ('pendiente_verificacion','pendiente_cobro') THEN m.amount ELSE 0 END),0) AS pendiente
+        FROM cash_movements m
+        WHERE ${where} AND m.movement_type='ingreso'
+        GROUP BY m.origin_type
+        ORDER BY m.origin_type
+      ) x
+    )
+    SELECT md.data AS movement, row_to_json(sa) AS summary, bo.data AS by_origin
+    FROM movement_data md CROSS JOIN summary_agg sa CROSS JOIN by_origin bo
+  `).get(...params);
+
+  const open = await getOpenSession();
+  const cash_state = open ? await computeSessionCashState(null, open) : null;
+  const cash_balance = open
+    ? { session_id: open.id, session_date: open.session_date, session_status: open.status, ...cash_state }
+    : null;
+  const s = row?.summary || {};
+  const summary = {
+    ingresos_cobrados: round2(s.ingresos_cobrados),
+    ingresos_pendientes: round2(s.ingresos_pendientes),
+    pendientes_verificacion: round2(s.pendientes_verificacion),
+    pendientes_cobro: round2(s.pendientes_cobro),
+    egresos_total: round2(s.egresos_total),
+    saldo_neto: round2(round2(s.ingresos_cobrados) - round2(s.egresos_total)),
+    ingresos_cobrados_efectivo: round2(s.ingresos_cobrados_efectivo),
+    ingresos_cobrados_transferencia: round2(s.ingresos_cobrados_transferencia),
+    ingresos_cobrados_cuenta_corriente: round2(s.ingresos_cobrados_cuenta_corriente),
+    ingresos_pendientes_transferencia: round2(s.ingresos_pendientes_transferencia),
+    pendientes_verificacion_transferencia: round2(s.pendientes_verificacion_transferencia),
+    egresos_efectivo: round2(s.egresos_efectivo),
+  };
+  return {
+    movement: normalizeJsonbRow(row?.movement),
+    summary,
+    by_origin: (row?.by_origin || []).map((r) => ({ ...r, cobrado: round2(r.cobrado), pendiente: round2(r.pendiente) })),
+    cash_balance,
+    cash_state,
+  };
+}
+
+function sendMutation(res, ctx, status, extra = {}) {
+  const payload = { ...extra };
+  if (ctx.movement) payload.movement = ctx.movement;
+  payload.summary = ctx.summary;
+  payload.by_origin = ctx.by_origin;
+  payload.cash_balance = ctx.cash_balance;
+  payload.cash_state = ctx.cash_state;
+  return status === 201 ? res.status(201).json(payload) : res.json(payload);
 }
 
 async function createMovement(req, res) {
@@ -617,7 +718,8 @@ async function createMovement(req, res) {
       );
       return inserted.rows[0];
     });
-    res.status(201).json({ movement });
+    const ctx = await buildMutationContext(movement?.id || null, body.date_from, body.date_to);
+    sendMutation(res, ctx, 201);
   } catch (error) {
     sendError(res, error, 'Error al registrar movimiento');
   }
@@ -680,7 +782,8 @@ async function updateMovement(req, res) {
       );
       return updated.rows[0];
     });
-    res.json({ movement });
+    const ctx = await buildMutationContext(movement?.id || null, req.body?.date_from, req.body?.date_to);
+    sendMutation(res, ctx, 200);
   } catch (error) {
     sendError(res, error, 'Error al actualizar movimiento');
   }
@@ -701,7 +804,8 @@ async function voidMovement(req, res) {
       `).run(req.user?.id || null, reason, existing.id);
       return updated.rows[0];
     });
-    res.json({ movement });
+    const ctx = await buildMutationContext(movement?.id || null, req.body?.date_from, req.body?.date_to);
+    sendMutation(res, ctx, 200);
   } catch (error) {
     sendError(res, error, 'Error al anular movimiento');
   }
@@ -717,7 +821,8 @@ async function deleteMovement(req, res) {
       }
       await tx.prepare('DELETE FROM cash_movements WHERE id = $1').run(existing.id);
     });
-    res.json({ message: 'Movimiento eliminado' });
+    const ctx = await buildMutationContext(null, req.body?.date_from, req.body?.date_to);
+    sendMutation(res, ctx, 200, { message: 'Movimiento eliminado' });
   } catch (error) {
     sendError(res, error, 'Error al eliminar movimiento');
   }
@@ -742,7 +847,8 @@ async function confirmMovement(req, res) {
       `).run(iso, req.user?.id || null, existing.id);
       return updated.rows[0];
     });
-    res.json({ movement });
+    const ctx = await buildMutationContext(movement?.id || null, req.body?.date_from, req.body?.date_to);
+    sendMutation(res, ctx, 200);
   } catch (error) {
     sendError(res, error, 'Error al confirmar cobro');
   }
@@ -824,6 +930,231 @@ async function getSummary(req, res) {
   }
 }
 
+// to_jsonb serializa fechas con el formato de Postgres (+00:00 y 6 decimales),
+// mientras que el driver pg devuelve Date -> ISO con Z y 3 decimales. Normalizar
+// aca mantiene el contrato de respuesta identico a los endpoints originales.
+function toIsoIfDate(value) {
+  if (typeof value !== 'string') return value;
+  if (!/^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})?)?$/.test(value)) return value;
+  const d = new Date(value);
+  return Number.isNaN(d.getTime()) ? value : d.toISOString();
+}
+
+function normalizeJsonbRow(row) {
+  if (!row || typeof row !== 'object') return row;
+  const out = {};
+  Object.keys(row).forEach((key) => { out[key] = toIsoIfDate(row[key]); });
+  return out;
+}
+
+// GET /api/cash/bootstrap - carga inicial de Caja en un solo viaje.
+// Devuelve sesion, resumen, movimientos, categorias, sesiones e ingresos
+// pendientes. Cuando no vienen fechas explicitas usa la fecha de la sesion
+// abierta (o el dia anterior, igual que el front) como rango por defecto.
+async function getBootstrap(req, res) {
+  try {
+    const today = todayYmd();
+    const query = req.query || {};
+    const { date_from, date_to, page = 1, limit = 20 } = query;
+    const take = Math.min(parseInt(limit) || 20, 200);
+    const currentPage = Math.max(parseInt(page) || 1, 1);
+    const offset = (currentPage - 1) * take;
+
+    // $1 = hoy. Los filtros de movimientos arrancan en $2 para no chocar.
+    const { where: movementFilters, params: movementParams } = buildMovementFilters(query, 2);
+    const movementConditions = [movementFilters];
+    if (!date_from) movementConditions.push('m.movement_date >= (SELECT ymd FROM default_date)');
+    if (!date_to) movementConditions.push('m.movement_date <= (SELECT ymd FROM default_date)');
+    const movementWhere = movementConditions.join(' AND ');
+
+    const summaryParams = [];
+    const summaryConditions = ["m.status <> 'anulado'"];
+    const summaryBase = movementParams.length + 2;
+    if (date_from) {
+      summaryParams.push(date_from);
+      summaryConditions.push(`m.movement_date >= $${summaryBase}::date`);
+    } else {
+      summaryConditions.push('m.movement_date >= (SELECT ymd FROM default_date)');
+    }
+    if (date_to) {
+      summaryParams.push(date_to);
+      summaryConditions.push(`m.movement_date <= $${summaryBase + summaryParams.length - 1}::date`);
+    } else {
+      summaryConditions.push('m.movement_date <= (SELECT ymd FROM default_date)');
+    }
+    const summaryWhere = summaryConditions.join(' AND ');
+
+    const params = [today, ...movementParams, ...summaryParams, take, offset];
+    const takeIdx = params.length - 1;
+    const offsetIdx = params.length;
+
+    const row = await db.prepare(`
+      WITH session_rows AS (
+        SELECT * FROM cash_sessions
+        WHERE status = 'abierta' OR session_date = $1::date
+        ORDER BY (status = 'abierta') DESC, session_date DESC, id DESC
+      ),
+      default_date AS (
+        SELECT COALESCE(
+          (SELECT session_date::date FROM session_rows WHERE status = 'abierta' LIMIT 1),
+          ($1::date - 1)
+        ) AS ymd
+      ),
+      -- Subconsultas escalares: devuelven una fila aunque no haya sesion, para
+      -- que los CROSS JOIN de abajo no vacien el bootstrap completo.
+      open_session AS (
+        SELECT (SELECT row_to_json(s) FROM (SELECT * FROM session_rows WHERE status = 'abierta' LIMIT 1) s) AS data
+      ),
+      today_session AS (
+        SELECT (SELECT row_to_json(s) FROM (SELECT * FROM session_rows WHERE session_date = $1::date LIMIT 1) s) AS data
+      ),
+      summary_agg AS (
+        SELECT
+          COALESCE(SUM(CASE WHEN m.movement_type='ingreso' AND m.status='cobrado' THEN m.amount ELSE 0 END),0) AS ingresos_cobrados,
+          COALESCE(SUM(CASE WHEN m.movement_type='ingreso' AND m.status IN ('pendiente_verificacion','pendiente_cobro') THEN m.amount ELSE 0 END),0) AS ingresos_pendientes,
+          COALESCE(SUM(CASE WHEN m.movement_type='ingreso' AND m.status='pendiente_verificacion' THEN m.amount ELSE 0 END),0) AS pendientes_verificacion,
+          COALESCE(SUM(CASE WHEN m.movement_type='ingreso' AND m.status='pendiente_cobro' THEN m.amount ELSE 0 END),0) AS pendientes_cobro,
+          COALESCE(SUM(CASE WHEN m.movement_type='egreso' AND m.status='registrado' THEN m.amount ELSE 0 END),0) AS egresos_total,
+          COALESCE(SUM(CASE WHEN m.movement_type='ingreso' AND m.status='cobrado' AND m.payment_method='efectivo' THEN m.amount ELSE 0 END),0) AS ingresos_cobrados_efectivo,
+          COALESCE(SUM(CASE WHEN m.movement_type='ingreso' AND m.status='cobrado' AND m.payment_method='transferencia' THEN m.amount ELSE 0 END),0) AS ingresos_cobrados_transferencia,
+          COALESCE(SUM(CASE WHEN m.movement_type='ingreso' AND m.status='cobrado' AND m.payment_method='cuenta_corriente' THEN m.amount ELSE 0 END),0) AS ingresos_cobrados_cuenta_corriente,
+          COALESCE(SUM(CASE WHEN m.movement_type='ingreso' AND m.status IN ('pendiente_verificacion','pendiente_cobro') AND m.payment_method='transferencia' THEN m.amount ELSE 0 END),0) AS ingresos_pendientes_transferencia,
+          COALESCE(SUM(CASE WHEN m.movement_type='ingreso' AND m.status='pendiente_verificacion' AND m.payment_method='transferencia' THEN m.amount ELSE 0 END),0) AS pendientes_verificacion_transferencia,
+          COALESCE(SUM(CASE WHEN m.movement_type='egreso' AND m.status='registrado' AND m.payment_method='efectivo' THEN m.amount ELSE 0 END),0) AS egresos_efectivo
+        FROM cash_movements m
+        WHERE ${summaryWhere}
+      ),
+      by_origin AS (
+        SELECT COALESCE(jsonb_agg(to_jsonb(x) ORDER BY x.origin_type), '[]'::jsonb) AS data
+        FROM (
+          SELECT m.origin_type,
+            COALESCE(SUM(CASE WHEN m.status='cobrado' THEN m.amount ELSE 0 END),0) AS cobrado,
+            COALESCE(SUM(CASE WHEN m.status IN ('pendiente_verificacion','pendiente_cobro') THEN m.amount ELSE 0 END),0) AS pendiente
+          FROM cash_movements m
+          WHERE ${summaryWhere} AND m.movement_type='ingreso'
+          GROUP BY m.origin_type
+          ORDER BY m.origin_type
+        ) x
+      ),
+      categories_data AS (
+        SELECT COALESCE(jsonb_agg(to_jsonb(c) ORDER BY c.is_default DESC, c.name ASC), '[]'::jsonb) AS data
+        FROM cash_categories c
+      ),
+      sessions_data AS (
+        SELECT COALESCE(jsonb_agg(to_jsonb(s) ORDER BY s.session_date DESC, s.id DESC), '[]'::jsonb) AS data
+        FROM (
+          SELECT s.*, uo.name AS opened_by_name, uc.name AS closed_by_name
+          FROM cash_sessions s
+          LEFT JOIN users uo ON uo.id = s.opened_by
+          LEFT JOIN users uc ON uc.id = s.closed_by
+          ORDER BY s.session_date DESC, s.id DESC
+          LIMIT 20
+        ) s
+      ),
+      pending_data AS (
+        SELECT COALESCE(jsonb_agg(to_jsonb(m) ORDER BY m.movement_date DESC, m.created_at DESC, m.id DESC), '[]'::jsonb) AS data
+        FROM (
+          SELECT m.*, c.name AS category_name,
+                 u.name AS created_by_name, ua.name AS accredited_by_name, uv.name AS voided_by_name
+          FROM cash_movements m
+          LEFT JOIN cash_categories c ON c.id = m.category_id
+          LEFT JOIN users u ON u.id = m.created_by
+          LEFT JOIN users ua ON ua.id = m.accredited_by
+          LEFT JOIN users uv ON uv.id = m.voided_by
+          WHERE m.movement_type='ingreso' AND m.payment_method='transferencia'
+          ORDER BY m.movement_date DESC, m.created_at DESC, m.id DESC
+          LIMIT 200
+        ) m
+      ),
+      movements_data AS (
+        SELECT
+          COALESCE(jsonb_agg(to_jsonb(x) ORDER BY x.movement_date DESC, x.created_at DESC, x.id DESC), '[]'::jsonb) AS data,
+          COALESCE(MAX(x.total_count), 0)::int AS total
+        FROM (
+          SELECT m.*, c.name AS category_name,
+                 u.name AS created_by_name, ua.name AS accredited_by_name, uv.name AS voided_by_name,
+                 COUNT(*) OVER() AS total_count
+          FROM cash_movements m
+          LEFT JOIN cash_categories c ON c.id = m.category_id
+          LEFT JOIN users u ON u.id = m.created_by
+          LEFT JOIN users ua ON ua.id = m.accredited_by
+          LEFT JOIN users uv ON uv.id = m.voided_by
+          WHERE ${movementWhere}
+          ORDER BY m.movement_date DESC, m.created_at DESC, m.id DESC
+          LIMIT $${takeIdx} OFFSET $${offsetIdx}
+        ) x
+      )
+      SELECT
+        os.data AS open,
+        ts.data AS today,
+        to_char(dd.ymd, 'YYYY-MM-DD') AS default_from,
+        to_char(dd.ymd, 'YYYY-MM-DD') AS default_to,
+        row_to_json(sa) AS summary,
+        bo.data AS by_origin,
+        cat.data AS categories,
+        ses.data AS sessions,
+        pend.data AS pending_incomes,
+        md.data AS movements,
+        md.total AS total
+      FROM default_date dd
+      CROSS JOIN open_session os
+      CROSS JOIN today_session ts
+      CROSS JOIN summary_agg sa
+      CROSS JOIN by_origin bo
+      CROSS JOIN categories_data cat
+      CROSS JOIN sessions_data ses
+      CROSS JOIN pending_data pend
+      CROSS JOIN movements_data md
+    `).get(...params);
+
+    const open = normalizeJsonbRow(row.open);
+    const todaySession = normalizeJsonbRow(row.today);
+    const session = open || todaySession || null;
+    const cash_state = session ? await computeSessionCashState(null, session) : null;
+    const cash_balance = session
+      ? { session_id: session.id, session_date: session.session_date, session_status: session.status, ...cash_state }
+      : null;
+    const s = row.summary || {};
+    const summary = {
+      ingresos_cobrados: round2(s.ingresos_cobrados),
+      ingresos_pendientes: round2(s.ingresos_pendientes),
+      pendientes_verificacion: round2(s.pendientes_verificacion),
+      pendientes_cobro: round2(s.pendientes_cobro),
+      egresos_total: round2(s.egresos_total),
+      saldo_neto: round2(s.ingresos_cobrados - s.egresos_total),
+      ingresos_cobrados_efectivo: round2(s.ingresos_cobrados_efectivo),
+      ingresos_cobrados_transferencia: round2(s.ingresos_cobrados_transferencia),
+      ingresos_cobrados_cuenta_corriente: round2(s.ingresos_cobrados_cuenta_corriente),
+      ingresos_pendientes_transferencia: round2(s.ingresos_pendientes_transferencia),
+      pendientes_verificacion_transferencia: round2(s.pendientes_verificacion_transferencia),
+      egresos_efectivo: round2(s.egresos_efectivo),
+    };
+
+    res.json({
+      session: { session, open, today: todaySession, cash_state },
+      summary,
+      by_origin: (row.by_origin || []).map((r) => ({ ...r, cobrado: round2(r.cobrado), pendiente: round2(r.pendiente) })),
+      cash_balance,
+      movements: (row.movements || []).map((m) => {
+        const { total_count, ...movement } = m;
+        return normalizeJsonbRow(movement);
+      }),
+      pagination: {
+        page: currentPage,
+        limit: take,
+        total: row.total || 0,
+        pages: Math.ceil((row.total || 0) / take),
+      },
+      categories: (row.categories || []).map(normalizeJsonbRow),
+      sessions: (row.sessions || []).map(normalizeJsonbRow),
+      pendingIncomes: (row.pending_incomes || []).map(normalizeJsonbRow),
+      default_dates: { date_from: row.default_from, date_to: row.default_to },
+    });
+  } catch (error) {
+    sendError(res, error, 'Error al cargar caja');
+  }
+}
+
 module.exports = {
   // HTTP
   getCurrentSession,
@@ -840,6 +1171,7 @@ module.exports = {
   deleteMovement,
   confirmMovement,
   getSummary,
+  getBootstrap,
   // integraciones
   syncInvoiceCashMovement,
   syncOrderCashMovement,
@@ -849,6 +1181,7 @@ module.exports = {
   movementStatusForIncome,
   // helpers
   getOpenSession,
+  buildMutationContext,
   isStaleOpenSession,
   assertNoStaleOpenSession,
   todayYmd,
