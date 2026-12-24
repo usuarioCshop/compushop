@@ -6,6 +6,7 @@
 
 | Documento | Descripción |
 | --- | --- |
+| [manual.md](./manual.md) | Manual integral: uso de la aplicación (tienda, clientes, admin, servicio técnico, facturación) y guía técnica. |
 | [setup.md](./setup.md) | Puesta en marcha local, variables de entorno y prerrequisitos. |
 | [arquitectura.md](./arquitectura.md) | Estructura del proyecto, stack, flujo general y decisiones clave. |
 | [api.md](./api.md) | Referencia de endpoints, auth, roles y convenciones de la API. |
