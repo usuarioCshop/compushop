@@ -52,3 +52,8 @@ temp/certs/*.crt
 # Entornos virtuales de build locales
 .venv/
 .venv-win/
+
+# Instalador de escritorio: se versiona solo el setup
+!desktop/dist/
+desktop/dist/*
+!desktop/dist/CompushopDesktop-Setup-*.exe

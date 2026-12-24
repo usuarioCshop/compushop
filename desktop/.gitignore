@@ -1,7 +1,8 @@
 .venv/
 .venv-win/
 build/
-dist/
+dist/*
+!dist/CompushopDesktop-Setup-*.exe
 __pycache__/
 *.pyc
 *.pyo

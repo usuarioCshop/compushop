@@ -45,7 +45,8 @@ Feature: desktop client in Python/PySide6 consuming the existing Compushop API. 
 
 ### Delivery
 
-- L3 (2026-12-24): User requested (verbatim): "realiza el commit y el push". Committed `desktop/`, `.gitignore`, and this feature document as `f34224b feat(desktop): agrega aplicación de escritorio en PySide6 e instalador Windows`; pushed the new branch `desktop` to `origin` (tracking set). The 30 MB installer binary (`desktop/dist/`) stays untracked/ignored; tools caches `.atl/` and `.opencode/` excluded. No PR opened, no merge made.
+- L3 (2026-12-24): User requested (verbatim): "realiza el commit y el push". Committed `desktop/`, `.gitignore`, and this feature document as `f34224b feat(desktop): agrega aplicación de escritorio en PySide6 e instalador Windows`; pushed the new branch `desktop` to `origin` (tracking set). Tools caches `.atl/` and `.opencode/` excluded. No PR opened, no merge made.
+- L4 (2026-12-24): User requested (verbatim): "Si al instalador lo quiero en el repositorio hasta mañana". Added `desktop/dist/CompushopDesktop-Setup-1.0.0.exe` (32.1 MB) to the repository; `.gitignore` now ignores `desktop/dist/*` except `CompushopDesktop-Setup-*.exe`. Note: GitHub's file size limit is 100 MB, so this fits.
 
 ### Known limitations
 
