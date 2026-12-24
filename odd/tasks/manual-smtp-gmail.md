@@ -17,8 +17,8 @@ Aceptación: schemas válidos, `node --check`, y prueba manual de contacto y rec
 
 ## Tasks
 
-- T1 [S1] route=inline status=implemented commit=- : crear `docs/manual.md` (1247 líneas) y agregarlo a `docs/README.md`.
-- T2 [S2] route=inline status=implemented commit=- : corregir `backend/src/utils/email.js` (link de recuperación + timeouts) y `backend/src/validations/auth.js` (esquemas alineados al frontend).
+- T1 [S1] route=inline status=implemented commit=823d642 : crear `docs/manual.md` (1247 líneas) y agregarlo a `docs/README.md`.
+- T2 [S2] route=inline status=implemented commit=982a844 : corregir `backend/src/utils/email.js` (link de recuperación + timeouts) y `backend/src/validations/auth.js` (esquemas alineados al frontend).
 - T3 [S2] route=inline status=pending commit=- : el usuario carga SMTP de Gmail en Admin → Configuración → Correo (SMTP) (o variables de entorno) y se prueba contacto + recuperación.
 
 ## Log
@@ -37,3 +37,5 @@ Hallazgos: `getSetting` prioriza la tabla `settings` sobre las variables de ento
 Validado: `node --check src/validations/auth.js src/utils/email.js` y parseo de schemas con Node (casos válidos y rechazados). No se ejecutó `npm test` ni `npm run seed`. Sin cambios commiteados.
 
 Próximo paso: el usuario carga la contraseña de aplicación de Gmail en el panel y se prueban `/contacto` y `/recuperar-clave`.
+
+- L9 (2026-12-24): User requested (verbatim): "realiza el commit y el push". Committed the SMTP/auth fixes as `982a844 fix(auth): alinea recuperación de contraseña y timeouts SMTP con el frontend`, and the manual (`docs/manual.md`, `docs/manual_compushop_ilustrado.docx`, `docs/README.md`, this document) as `823d642 docs: agrega manual integral de la aplicación`. Pushed branch `desktop` to `origin`. T3 (SMTP Gmail) remains pending user configuration.

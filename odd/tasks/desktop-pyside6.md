@@ -43,6 +43,10 @@ Feature: desktop client in Python/PySide6 consuming the existing Compushop API. 
 - Source script: `desktop/installer/compushop.nsi`; rebuild helper: `desktop/installer/build_windows.ps1`.
 - Verified: silent install into a test directory, installed exe offscreen smoke test, silent uninstall leaving no directory.
 
+### Delivery
+
+- L3 (2026-12-24): User requested (verbatim): "realiza el commit y el push". Committed `desktop/`, `.gitignore`, and this feature document as `f34224b feat(desktop): agrega aplicación de escritorio en PySide6 e instalador Windows`; pushed the new branch `desktop` to `origin` (tracking set). The 30 MB installer binary (`desktop/dist/`) stays untracked/ignored; tools caches `.atl/` and `.opencode/` excluded. No PR opened, no merge made.
+
 ### Known limitations
 
 - Some optional filters/actions from the web (e.g., full billing client management, product image preview, order creation) are intentionally out of the desktop scope; existing web backend endpoints are used as-is.
