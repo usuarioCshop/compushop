@@ -17,7 +17,15 @@ async function createTransporter() {
   const user = await getSetting('smtp_user', '');
   const pass = await getSetting('smtp_pass', '');
   if (!user || !pass) return null;
-  return nodemailer.createTransport({ host, port, secure: port === 465, auth: { user, pass } });
+  return nodemailer.createTransport({
+    host,
+    port,
+    secure: port === 465,
+    auth: { user, pass },
+    connectionTimeout: 10000,
+    greetingTimeout: 10000,
+    socketTimeout: 15000,
+  });
 }
 
 async function sendContactEmail({ name, email, phone, subject, message }) {
@@ -51,7 +59,11 @@ async function sendPasswordResetEmail(user, token) {
     console.warn('⚠️  SMTP no configurado.');
     return { sent: false, token };
   }
-  const resetUrl = `http://localhost:5173/recuperar-clave?token=${token}`;
+  const frontendUrl = (
+    process.env.FRONTEND_URL ||
+    (process.env.NODE_ENV === 'production' ? 'https://compushopvo.vercel.app' : 'http://localhost:5173')
+  ).replace(/\/$/, '');
+  const resetUrl = `${frontendUrl}/reset-password?token=${token}`;
   try {
     await transporter.sendMail({
       from, to: user.email,

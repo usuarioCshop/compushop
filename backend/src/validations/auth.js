@@ -20,14 +20,15 @@ const loginSchema = z.object({
 
 const forgotPasswordSchema = z.object({
   body: z.object({
-    email: z.string().email('Email inválido'),
+    dni: z.string().min(1, 'El DNI es obligatorio'),
+    email: z.string().email('Email inválido').optional(),
   }),
 });
 
 const resetPasswordSchema = z.object({
   body: z.object({
     token: z.string().min(1, 'Token requerido'),
-    password: z.string().min(6, 'La contraseña debe tener al menos 6 caracteres'),
+    newPassword: z.string().min(6, 'La contraseña debe tener al menos 6 caracteres'),
   }),
 });
 
