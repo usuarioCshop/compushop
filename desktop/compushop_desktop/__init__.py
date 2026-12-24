@@ -1,0 +1,1 @@
+"""Compushop desktop administration client."""

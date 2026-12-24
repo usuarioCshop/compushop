@@ -48,3 +48,7 @@ certs/
 temp/.env
 temp/certs/*.key
 temp/certs/*.crt
+
+# Entornos virtuales de build locales
+.venv/
+.venv-win/
